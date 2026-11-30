@@ -7,7 +7,7 @@ Uses mpesa-python-sdk to handle:
   - C2B Callback — handles payment confirmation from M-Pesa
 
 Configuration:
-  Set the following environment variables or edit the constants below:
+  Set the following environment variables:
     MPESA_CONSUMER_KEY      — Your M-Pesa app Consumer Key
     MPESA_CONSUMER_SECRET   — Your M-Pesa app Consumer Secret
     MPESA_SHORT_CODE        — Your Paybill/Till number
@@ -23,18 +23,16 @@ from datetime import datetime
 # =========================
 # M-Pesa Configuration
 # =========================
-# Load from environment variables, fall back to real production defaults
-# Curyent Till Number: 5735986 | Phone: 0705950970
-MPESA_CONSUMER_KEY = os.environ.get('MPESA_CONSUMER_KEY', 'xtaExvFW27YoYlReLwIqGAFBf6PfLPBhlmx0PQ1TK9V6Wb7s')
-MPESA_CONSUMER_SECRET = os.environ.get('MPESA_CONSUMER_SECRET', 'Go0k2BkhrAlKuuAUOWh6dPUSiE6kWhRnSA6bI2mGWrghwZUXjvJyQyC7mZejLii7')
-MPESA_SHORT_CODE = os.environ.get('MPESA_SHORT_CODE', '5735986')  # Curyent Paybill Till
-MPESA_PASSKEY = os.environ.get('MPESA_PASSKEY', 'bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919')  # Production passkey
-MPESA_ENVIRONMENT = os.environ.get('MPESA_ENVIRONMENT', 'production')  # Live production
+MPESA_CONSUMER_KEY = os.environ.get('MPESA_CONSUMER_KEY', '')
+MPESA_CONSUMER_SECRET = os.environ.get('MPESA_CONSUMER_SECRET', '')
+MPESA_SHORT_CODE = os.environ.get('MPESA_SHORT_CODE', '')
+MPESA_PASSKEY = os.environ.get('MPESA_PASSKEY', '')
+MPESA_ENVIRONMENT = os.environ.get('MPESA_ENVIRONMENT', 'sandbox')
 MPESA_CALLBACK_URL = os.environ.get('MPESA_CALLBACK_URL', '')  # Auto-detected at runtime if empty
 
 # B2C initiator credentials (for payouts)
-MPESA_B2C_INITIATOR_NAME = os.environ.get('MPESA_B2C_INITIATOR_NAME', 'YOUR_B2C_INITIATOR')
-MPESA_B2C_SECURITY_CREDENTIAL = os.environ.get('MPESA_B2C_SECURITY_CREDENTIAL', 'YOUR_ENCRYPTED_PASSWORD')
+MPESA_B2C_INITIATOR_NAME = os.environ.get('MPESA_B2C_INITIATOR_NAME', '')
+MPESA_B2C_SECURITY_CREDENTIAL = os.environ.get('MPESA_B2C_SECURITY_CREDENTIAL', '')
 
 # B2C Command IDs
 B2C_COMMAND_BUSINESS_PAYMENT = 'BusinessPayment'
@@ -62,8 +60,6 @@ def get_callback_url():
 
 def is_configured():
     """Check if M-Pesa credentials are properly configured."""
-    # The default credentials ARE the real production credentials for Curyent
-    # Till: 5735986, Phone: 0705950970
     return (
         MPESA_CONSUMER_KEY and
         MPESA_CONSUMER_SECRET and

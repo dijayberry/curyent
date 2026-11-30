@@ -150,12 +150,16 @@ The following environment variables can be configured:
 
 | Variable | Description | Required |
 |----------|-------------|----------|
-| `AFRICASTALKING_USERNAME` | Africa's Talking username for SMS | Optional (debug mode without it) |
-| `AFRICASTALKING_API_KEY` | Africa's Talking API key for SMS | Optional |
-| `MPESA_CONSUMER_KEY` | Safaricom Daraja API consumer key | Optional |
-| `MPESA_CONSUMER_SECRET` | Safaricom Daraja API consumer secret | Optional |
-| `MPESA_SHORTCODE` | M-Pesa shortcode for payments | Optional |
+| `AFRICASTALKING_USERNAME` | Africa's Talking username for SMS | Required for SMS |
+| `AFRICASTALKING_API_KEY` | Africa's Talking API key for SMS | Required for SMS |
+| `MPESA_CONSUMER_KEY` | Safaricom Daraja API consumer key | Required for M-Pesa payments |
+| `MPESA_CONSUMER_SECRET` | Safaricom Daraja API consumer secret | Required for M-Pesa payments |
+| `MPESA_SHORT_CODE` | M-Pesa shortcode for payments | Required for M-Pesa payments |
+| `MPESA_PASSKEY` | M-Pesa STK Push passkey | Required for STK Push payments |
+| `MPESA_ENVIRONMENT` | `sandbox` or `production` (defaults to `sandbox`) | Optional |
 | `MPESA_CALLBACK_URL` | Public URL for M-Pesa C2B callback | Optional |
+| `MPESA_B2C_INITIATOR_NAME` | M-Pesa B2C initiator name | Required for B2C payouts |
+| `MPESA_B2C_SECURITY_CREDENTIAL` | Encrypted M-Pesa B2C security credential | Required for B2C payouts |
 | `SECRET_KEY` | Flask secret key for sessions | Optional (defaults to built-in key) |
 
 ## Deployment to PythonAnywhere (Free, No Credit Card)
@@ -195,14 +199,9 @@ PythonAnywhere is a free Python hosting platform that doesn't require a credit c
 ### Step 4: Set Environment Variables
 
 1. In the **"Web"** tab, click **"Variables"** under **"Code"** section
-2. Add these environment variables:
-   - `MPESA_CONSUMER_KEY`: `xtaExvFW27YoYlReLwIqGAFBf6PfLPBhlmx0PQ1TK9V6Wb7s`
-   - `MPESA_CONSUMER_SECRET`: `Go0k2BkhrAlKuuAUOWh6dPUSiE6kWhRnSA6bI2mGWrghwZUXjvJyQyC7mZejLii7`
-   - `MPESA_SHORT_CODE`: `5735986`
-   - `MPESA_ENVIRONMENT`: `production`
-   - `AFRICASTALKING_USERNAME`: `cury`
-   - `AFRICASTALKING_API_KEY`: `(your Africa's Talking API key)`
-3. Click **"Save"**
+2. Add the environment variables from the table above using the values issued by your payment and SMS providers. Enter production credentials only if you intend to process live payments.
+3. Keep credentials in the hosting provider's environment-variable settings; never put the values in `wsgi.py`, source files, or Git.
+4. Click **"Save"**
 
 ### Step 5: Reload the Web App
 

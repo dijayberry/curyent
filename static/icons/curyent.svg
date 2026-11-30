@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#71f7ff"/>
+      <stop offset="0.55" stop-color="#42bfff"/>
+      <stop offset="1" stop-color="#9d7bff"/>
+    </linearGradient>
+    <radialGradient id="lens" cx="45%" cy="35%" r="70%">
+      <stop offset="0" stop-color="#233b56"/>
+      <stop offset="1" stop-color="#07101d"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#0d0518"/>
+  <path d="M350 145a151 151 0 1 0 0 222" fill="none" stroke="url(#brand)" stroke-linecap="round" stroke-width="42"/>
+  <circle cx="337" cy="337" r="79" fill="#0a1422" stroke="#c5fbff" stroke-width="10"/>
+  <circle cx="337" cy="337" r="62" fill="url(#lens)" stroke="url(#brand)" stroke-width="7"/>
+  <circle cx="337" cy="337" r="39" fill="none" stroke="#6cefff" stroke-opacity=".8" stroke-width="5"/>
+  <circle cx="337" cy="337" r="19" fill="#153e5e" stroke="#d5ffff" stroke-width="5"/>
+  <circle cx="324" cy="322" r="7" fill="#ffffff"/>
+  <circle cx="374" cy="112" r="10" fill="#71f7ff"/>
+  <circle cx="408" cy="151" r="7" fill="#42bfff"/>
+  <circle cx="390" cy="190" r="6" fill="#9d7bff"/>
+</svg>

@@ -55,46 +55,82 @@ document.addEventListener('click', function (e) {
     var searchResults = document.getElementById('search-results');
     var searchBtn = document.getElementById('search-btn');
     var searchTimeout = null;
+    var searchRequestId = 0;
 
     if (!searchInput || !searchResults) return;
 
     function performSearch(query) {
         if (!query || query.length < 1) {
+            searchRequestId += 1;
             searchResults.classList.remove('active');
             return;
         }
 
+        var requestId = ++searchRequestId;
         fetch('/api/search?q=' + encodeURIComponent(query))
-            .then(function (res) { return res.json(); })
+            .then(function (res) {
+                if (!res.ok) throw new Error('Search request failed');
+                return res.json();
+            })
             .then(function (data) {
+                if (requestId !== searchRequestId) return;
+
+                searchResults.replaceChildren();
                 if (!data.success || !data.users || data.users.length === 0) {
-                    searchResults.innerHTML = '<div class="search-empty">No users found</div>';
+                    var emptyMessage = document.createElement('div');
+                    emptyMessage.className = 'search-empty';
+                    emptyMessage.textContent = 'No users found';
+                    searchResults.appendChild(emptyMessage);
                     searchResults.classList.add('active');
                     return;
                 }
 
-                var html = '';
                 data.users.forEach(function (user) {
-                    var details = (user.location ? user.location + ' • ' : '') + (user.title || user.role || '');
-                    html += '<a href="/bookings?provider_id=' + user.id + '" class="search-result-item">';
+                    var result = document.createElement('a');
+                    result.href = '/review/' + encodeURIComponent(String(user.id));
+                    result.className = 'search-result-item';
+
                     if (user.profile_image) {
-                        html += '<img src="' + user.profile_image + '" alt="' + user.username + '">';
+                        var image = document.createElement('img');
+                        image.src = user.profile_image;
+                        image.alt = user.username || 'User profile';
+                        result.appendChild(image);
                     } else {
-                        html += '<div class="no-image"><i class="fas fa-user"></i></div>';
+                        var noImage = document.createElement('div');
+                        noImage.className = 'no-image';
+                        noImage.innerHTML = '<i class="fas fa-user"></i>';
+                        result.appendChild(noImage);
                     }
-                    html += '<div class="search-result-info">';
-                    html += '<div class="search-result-name">' + user.username + '</div>';
-                    html += '<div class="search-result-details">' + details + '</div>';
-                    html += '</div>';
-                    html += '<span class="search-result-role">' + (user.role || '') + '</span>';
-                    html += '</a>';
+
+                    var info = document.createElement('div');
+                    info.className = 'search-result-info';
+                    var name = document.createElement('div');
+                    name.className = 'search-result-name';
+                    name.textContent = user.username || 'CURYENT user';
+                    var details = document.createElement('div');
+                    details.className = 'search-result-details';
+                    details.textContent = [user.location, user.title || user.role].filter(Boolean).join(' • ');
+                    info.appendChild(name);
+                    info.appendChild(details);
+                    result.appendChild(info);
+
+                    var role = document.createElement('span');
+                    role.className = 'search-result-role';
+                    role.textContent = user.role || '';
+                    result.appendChild(role);
+                    searchResults.appendChild(result);
                 });
 
-                searchResults.innerHTML = html;
                 searchResults.classList.add('active');
             })
-            .catch(function (err) {
-                console.error('Search error:', err);
+            .catch(function () {
+                if (requestId !== searchRequestId) return;
+                searchResults.replaceChildren();
+                var errorMessage = document.createElement('div');
+                errorMessage.className = 'search-empty';
+                errorMessage.textContent = 'Search is temporarily unavailable';
+                searchResults.appendChild(errorMessage);
+                searchResults.classList.add('active');
             });
     }
 
@@ -107,6 +143,7 @@ document.addEventListener('click', function (e) {
                 performSearch(query);
             }, 300);
         } else {
+            searchRequestId += 1;
             searchResults.classList.remove('active');
         }
     });

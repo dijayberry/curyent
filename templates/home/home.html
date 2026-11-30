@@ -5,9 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ ui.get('site_title', 'CURYENT - Event Networking') }}</title>
     <link rel="icon" type="image/png" href="/logo.png"/>
+    <link rel="manifest" href="/static/manifest.json">
+    <link rel="apple-touch-icon" href="/logo.png">
+    <meta name="theme-color" content="#0d0518">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="CURYENT">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="/static/css/home.css">
     <link rel="stylesheet" href="/static/css/footer.css">
+    <link rel="stylesheet" href="/static/css/pwa.css">
+    <link rel="stylesheet" href="/static/css/tour.css">
 </head>
 <body>
     <header class="home-header">
@@ -70,6 +77,11 @@
             <li><a href="/account"><i class="fas fa-user"></i>{{ ui.get('nav_account_label', 'Account') }}</a></li>
             {% endif %}
         </ul>
+
+        <button id="install-app" class="pwa-install-button" type="button" aria-haspopup="dialog" aria-controls="install-dialog">
+            <i class="fas fa-download" aria-hidden="true"></i>
+            <span id="install-button-label">Install CURYENT</span>
+        </button>
 
         <!-- Profile section: shown only on big screens -->
         {% if logged_in %}
@@ -331,6 +343,7 @@
                         <li><a href="/chat"><i class="fas fa-chevron-right"></i> Chat</a></li>
                         <li><a href="/notifications"><i class="fas fa-chevron-right"></i> Notifications</a></li>
                         <li><a href="/friends"><i class="fas fa-chevron-right"></i> Friends</a></li>
+                        <li><button class="tour-replay-link" id="start-product-tour" type="button"><i class="fas fa-circle-question"></i> Take a quick tour</button></li>
                     </ul>
                 </div>
 
@@ -414,6 +427,33 @@
         </div>
     </div>
 
+    <div class="product-tour is-intro" id="product-tour" hidden>
+        <div class="product-tour-spotlight" id="product-tour-spotlight" aria-hidden="true"></div>
+        <section class="product-tour-card" id="product-tour-card" role="dialog" aria-modal="true" aria-labelledby="product-tour-title" aria-describedby="product-tour-copy" tabindex="-1">
+            <div class="product-tour-topline">
+                <span id="product-tour-counter" aria-live="polite"></span>
+                <button class="product-tour-close" id="product-tour-close" type="button" aria-label="Close tour">&times;</button>
+            </div>
+            <div class="product-tour-progress" aria-hidden="true"><span id="product-tour-progress"></span></div>
+            <h2 id="product-tour-title"></h2>
+            <p id="product-tour-copy"></p>
+            <p class="product-tour-example" id="product-tour-example" hidden></p>
+            <div class="product-tour-actions">
+                <button class="product-tour-back" id="product-tour-back" type="button">Back</button>
+                <button class="product-tour-next" id="product-tour-next" type="button">Start tour</button>
+            </div>
+        </section>
+    </div>
+
+    <dialog class="pwa-install-dialog" id="install-dialog" aria-labelledby="install-dialog-title">
+        <div class="pwa-install-dialog-content">
+            <h2 id="install-dialog-title">Install CURYENT</h2>
+            <p id="install-instructions"></p>
+            <p class="pwa-install-note">CURYENT is a web app. This adds it to your device; it does not download a native installer such as an EXE, DMG, APK, or IPA.</p>
+            <button class="pwa-dialog-close" id="close-install-dialog" type="button">Got it</button>
+        </div>
+    </dialog>
+
     <script>
         // Pass logged-in state to JS
         window.__homeLoggedIn = {{ 'true' if logged_in else 'false' }};
@@ -445,5 +485,7 @@
             });
         })();
     </script>
+    <script src="/static/js/pwa.js"></script>
+    <script src="/static/js/tour.js"></script>
 </body>
 </html>

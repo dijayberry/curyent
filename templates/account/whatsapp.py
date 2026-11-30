@@ -18,12 +18,12 @@ import africastalking
 # Debug mode: If API key is not set, messages are logged to the console
 # instead of being sent, so your app still works during development.
 
-AFRICASTALKING_USERNAME = os.environ.get('AFRICASTALKING_USERNAME', 'cury')
-AFRICASTALKING_API_KEY = os.environ.get('AFRICASTALKING_API_KEY', 'atsk_3bcc67f1e1091266aa496d3a8be27b1644f2c2305246eadec2989517cbe2d6b1fd9d07a6')
+AFRICASTALKING_USERNAME = os.environ.get('AFRICASTALKING_USERNAME', '')
+AFRICASTALKING_API_KEY = os.environ.get('AFRICASTALKING_API_KEY', '')
 SMS_SENDER_ID = ''  # Empty uses Africa's Talking default; register 'Curyent' as sender ID later at africastalking.com
 
 # Initialize Africa's Talking
-if AFRICASTALKING_API_KEY:
+if AFRICASTALKING_USERNAME and AFRICASTALKING_API_KEY:
     africastalking.initialize(username=AFRICASTALKING_USERNAME, api_key=AFRICASTALKING_API_KEY)
     sms = africastalking.SMS
 else:

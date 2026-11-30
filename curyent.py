@@ -86,6 +86,13 @@ def serve_logo():
     return send_from_directory(os.path.dirname(__file__), 'logo.png', mimetype='image/png')
 
 
+@app.route('/service-worker.js')
+def serve_service_worker():
+    response = send_from_directory(app.static_folder, 'service-worker.js', mimetype='application/javascript')
+    response.headers['Cache-Control'] = 'no-cache'
+    return response
+
+
 @app.route('/api/search')
 def api_search():
     """Search users by name, location, or role across all roles."""
@@ -106,9 +113,13 @@ def api_search():
            OR LOWER(location) LIKE ?
            OR LOWER(COALESCE(title, '')) LIKE ?
            OR LOWER(role) LIKE ?
-        ORDER BY username ASC
+        ORDER BY CASE
+            WHEN LOWER(username) = ? THEN 0
+            WHEN LOWER(username) LIKE ? THEN 1
+            ELSE 2
+        END, username ASC
         LIMIT 20
-    ''', (f'%{query}%', f'%{query}%', f'%{query}%', f'%{query}%'))
+    ''', (f'%{query}%', f'%{query}%', f'%{query}%', f'%{query}%', query, f'{query}%'))
     
     users = []
     for row in cursor.fetchall():

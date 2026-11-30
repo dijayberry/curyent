@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "CURYENT - Event Networking",
+  "short_name": "CURYENT",
+  "description": "Find, book, and connect with trusted event service providers.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0d0518",
+  "theme_color": "#0d0518",
+  "icons": [
+    {
+      "src": "/static/icons/curyent.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

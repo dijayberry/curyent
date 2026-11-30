@@ -1,0 +1,90 @@
+.pwa-install-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    padding: 13px 16px;
+    border: 1px solid rgba(201, 160, 255, 0.45);
+    border-radius: 12px;
+    background: linear-gradient(135deg, #5f35a1 0%, #38205f 100%);
+    color: #ffffff;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+}
+
+.pwa-install-button:hover:not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 22px rgba(111, 63, 180, 0.35);
+}
+
+.pwa-install-button:focus-visible,
+.pwa-dialog-close:focus-visible {
+    outline: 3px solid #71f7ff;
+    outline-offset: 3px;
+}
+
+.pwa-install-button:disabled {
+    cursor: default;
+    opacity: 0.75;
+}
+
+.pwa-install-dialog {
+    width: min(440px, calc(100% - 32px));
+    padding: 0;
+    border: 1px solid rgba(201, 160, 255, 0.35);
+    border-radius: 18px;
+    background: #1a0a2e;
+    color: #f0e6ff;
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+}
+
+.pwa-install-dialog::backdrop {
+    background: rgba(5, 2, 12, 0.76);
+    backdrop-filter: blur(4px);
+}
+
+.pwa-install-dialog-content {
+    padding: 26px;
+}
+
+.pwa-install-dialog h2 {
+    margin-bottom: 14px;
+    color: #ffffff;
+    font-size: 22px;
+}
+
+.pwa-install-dialog p {
+    margin-bottom: 16px;
+    line-height: 1.6;
+}
+
+.pwa-install-note {
+    color: #c9a0ff;
+    font-size: 13px;
+}
+
+.pwa-dialog-close {
+    display: block;
+    margin-left: auto;
+    padding: 10px 20px;
+    border: 0;
+    border-radius: 10px;
+    background: #7046aa;
+    color: #ffffff;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+@media (max-width: 600px) {
+    .pwa-install-button {
+        width: calc(100% - 24px);
+        align-self: center;
+        margin: 4px 12px 10px;
+        padding: 10px 14px;
+    }
+}
