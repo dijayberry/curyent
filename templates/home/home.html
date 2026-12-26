@@ -101,7 +101,17 @@
                     <li><a href="/chat"><i class="fas fa-comments"></i>{{ ui.get('nav_chat_label', 'Chat') }} <span class="notification-badge" id="chat-badge-mobile" style="display:none;">0</span></a></li>
                     <li><a href="/notifications"><i class="fas fa-bell"></i>{{ ui.get('nav_notifications_label', 'Notifications') }} <span class="notification-badge" id="notif-badge-mobile" style="display:none;">0</span></a></li>
                     <li><a href="/friends"><i class="fas fa-user-group"></i>{{ ui.get('nav_friends_label', 'Friends') }}</a></li>
+                    {% if logged_in %}
+                    <li><a href="/profile" aria-label="{{ username }} profile">
+                        <span class="nav-profile-avatar">
+                            {% if profile_image %}<img src="{{ profile_image }}" alt="">{% else %}<i class="fas fa-user" aria-hidden="true"></i>{% endif %}
+                        </span>
+                        <span>{{ username }}</span>
+                    </a></li>
+                    {% else %}
+                    <li><a href="/account"><i class="fas fa-user"></i>{{ ui.get('nav_account_label', 'Account') }}</a></li>
                     <li><a href="/account/logi"><i class="fas fa-sign-in-alt"></i>{{ ui.get('nav_signin_label', 'Sign In') }}</a></li>
+                    {% endif %}
                 </ul>
             </div>
         </div>
@@ -112,7 +122,9 @@
             <li><a href="/chat"><i class="fas fa-comments"></i>{{ ui.get('nav_chat_label', 'Chat') }} <span class="notification-badge" id="chat-badge-desktop" style="display:none;">0</span></a></li>
             <li><a href="/notifications"><i class="fas fa-bell"></i>{{ ui.get('nav_notifications_label', 'Notifications') }} <span class="notification-badge" id="notif-badge-desktop" style="display:none;">0</span></a></li>
             <li><a href="/friends"><i class="fas fa-user-group"></i>{{ ui.get('nav_friends_label', 'Friends') }}</a></li>
-            {% if not logged_in %}
+            {% if logged_in %}
+            <li><a href="/profile"><i class="fas fa-user"></i>Profile</a></li>
+            {% else %}
             <li><a href="/account"><i class="fas fa-user"></i>{{ ui.get('nav_account_label', 'Account') }}</a></li>
             {% endif %}
         </ul>
@@ -124,7 +136,7 @@
 
         <!-- Profile section: shown only on big screens -->
         {% if logged_in %}
-        <a href="/profile" class="header-profile-link">
+        <a href="/profile" class="header-profile-link" aria-label="{{ username }} profile">
             <div class="header-profile">
                 <div class="header-profile-pic">
                     {% if profile_image %}
@@ -403,8 +415,8 @@
                     <h4>Contact</h4>
                     <ul class="footer-contact">
                         <li><i class="fas fa-map-marker-alt"></i> Nairobi, Kenya</li>
-                        <li><i class="fas fa-envelope"></i> support@curyent.com</li>
-                        <li><i class="fas fa-phone"></i> +254 700 000 000</li>
+                        <li><i class="fas fa-envelope"></i> <a href="mailto:dijayberry@curyent.com">dijayberry@curyent.com</a></li>
+                        <li><i class="fas fa-phone"></i> <a href="tel:+254184882999">0184882999</a></li>
                     </ul>
                 </div>
             </div>
@@ -458,7 +470,7 @@
                 <p>We reserve the right to update these terms at any time. Continued use of the platform after changes constitutes acceptance of the new terms.</p>
 
                 <h4>9. Contact</h4>
-                <p>For questions about these terms, contact us at support@curyent.com.</p>
+                <p>For questions about these terms, contact us at dijayberry@curyent.com.</p>
             </div>
             <div class="terms-modal-footer">
                 <button id="termsModalAccept">I Understand</button>

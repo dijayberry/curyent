@@ -1,4 +1,4 @@
-var CACHE_NAME = 'curyent-static-v2';
+var CACHE_NAME = 'curyent-static-v3';
 var STATIC_ASSETS = [
     '/static/manifest.json',
     '/static/css/pwa.css',

@@ -504,6 +504,32 @@ body {
     transition: all 0.3s ease;
 }
 
+.nav-profile-avatar {
+    flex: 0 0 24px;
+    width: 24px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border-radius: 50%;
+    background: rgba(201, 160, 255, 0.1);
+}
+
+.nav-profile-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.nav-links li a .nav-profile-avatar i,
+.nav-dropdown li a .nav-profile-avatar i {
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    font-size: 13px;
+}
+
 /* Notification badge on nav links */
 .notification-badge {
     display: none;

@@ -16,6 +16,11 @@
     transition: transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
 }
 
+.pwa-install-button[hidden],
+.pwa-uninstall-button[hidden] {
+    display: none;
+}
+
 .pwa-install-button:hover:not(:disabled) {
     transform: translateY(-2px);
     box-shadow: 0 8px 22px rgba(111, 63, 180, 0.35);
