@@ -8,6 +8,7 @@ from templates.chat import chat_bp
 from templates.notifications import notifications_bp
 from templates.admin import admin_bp
 from templates.social import social_bp
+from seo import canonical_domain_redirect, seo_bp
 
 app = Flask(__name__)
 app.secret_key = os.environ.get('SECRET_KEY')
@@ -25,6 +26,8 @@ app.register_blueprint(chat_bp)
 app.register_blueprint(notifications_bp)
 app.register_blueprint(admin_bp)
 app.register_blueprint(social_bp)
+app.register_blueprint(seo_bp)
+app.before_request(canonical_domain_redirect)
 
 
 @app.after_request

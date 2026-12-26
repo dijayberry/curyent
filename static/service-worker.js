@@ -1,9 +1,10 @@
-var CACHE_NAME = 'curyent-static-v1';
+var CACHE_NAME = 'curyent-static-v2';
 var STATIC_ASSETS = [
     '/static/manifest.json',
     '/static/css/pwa.css',
     '/static/js/pwa.js',
-    '/static/icons/curyent.svg',
+    '/static/icons/curyent-192.png',
+    '/static/icons/curyent-512.png',
     '/logo.png'
 ];
 var CACHEABLE_ASSETS = new Set(STATIC_ASSETS);
