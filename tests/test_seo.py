@@ -29,6 +29,12 @@ class SeoEndpointTests(unittest.TestCase):
         self.assertIn('application/xml', response.content_type)
         self.assertIn('<loc>https://www.curyent.com/</loc>', response.get_data(as_text=True))
 
+    def test_favicon_ico_redirects_to_brand_image(self):
+        response = self.client.get('/favicon.ico')
+
+        self.assertEqual(response.status_code, 301)
+        self.assertEqual(response.headers['Location'], '/static/icons/curyent-192.png')
+
     def test_bare_domain_redirects_to_https_www_and_keeps_query(self):
         response = self.client.get('/path?ref=search', headers={'Host': 'curyent.com'})
 
@@ -40,7 +46,7 @@ class SeoEndpointTests(unittest.TestCase):
         template = template_path.read_text(encoding='utf-8')
 
         self.assertIn('rel="canonical" href="https://www.curyent.com/"', template)
-        self.assertIn('sizes="192x192" href="/static/icons/curyent-192.png"', template)
+        self.assertIn('sizes="192x192" href="/favicon.ico"', template)
         self.assertIn('og:image', template)
         structured_data = re.search(
             r'<script type="application/ld\+json">\s*(.*?)\s*</script>',

@@ -23,6 +23,11 @@ def robots_txt():
     )
 
 
+@seo_bp.route('/favicon.ico')
+def favicon():
+    return redirect('/static/icons/curyent-192.png', code=301)
+
+
 @seo_bp.route('/sitemap.xml')
 def sitemap_xml():
     return (
