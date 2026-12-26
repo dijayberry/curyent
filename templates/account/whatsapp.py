@@ -1,5 +1,5 @@
 import os
-import random
+import secrets
 import africastalking
 
 
@@ -13,10 +13,9 @@ import africastalking
 #   2. Get your API key from the dashboard
 #   3. Set the AFRICASTALKING_USERNAME and AFRICASTALKING_API_KEY environment variables
 #
-# The sender ID "Curyent" will appear as the sender name on recipient phones.
+# The sender ID "Curyent" may appear as the sender name after it is approved.
 #
-# Debug mode: If API key is not set, messages are logged to the console
-# instead of being sent, so your app still works during development.
+# Messages are never logged with their phone number or OTP contents.
 
 AFRICASTALKING_USERNAME = os.environ.get('AFRICASTALKING_USERNAME', '')
 AFRICASTALKING_API_KEY = os.environ.get('AFRICASTALKING_API_KEY', '')
@@ -39,7 +38,7 @@ OTP_EXPIRY_SECONDS = 300  # 5 minutes
 
 def generate_otp():
     """Generate a random 6-digit OTP code."""
-    return ''.join([str(random.randint(0, 9)) for _ in range(OTP_LENGTH)])
+    return ''.join(str(secrets.randbelow(10)) for _ in range(OTP_LENGTH))
 
 
 def normalize_phone_number(phone_number: str) -> str:
@@ -80,59 +79,49 @@ def _send_via_api(phone_number, message_body):
     Returns:
         dict with 'success' (bool) and 'message' (str)
     """
-    # If API key is not configured, log the message and return success (debug mode)
+    # Never report success or log message contents when SMS is unavailable.
     if not AFRICASTALKING_API_KEY or sms is None:
-        print(f'[SMS DEBUG] Africa\'s Talking API key not configured — message NOT sent')
-        print(f'[SMS DEBUG] To: {phone_number}')
-        print(f'[SMS DEBUG] Message: {message_body}')
-        return {'success': True, 'message': 'Message logged (Africa\'s Talking not configured)'}
+        print('[SMS] Africa\'s Talking is not configured; message not sent.')
+        return {'success': False, 'message': 'SMS service is not configured.'}
 
     try:
         # Build send kwargs - only include sender_id if it's set
         send_kwargs = {'sender_id': SMS_SENDER_ID} if SMS_SENDER_ID else {}
         response = sms.send(message_body, [phone_number], **send_kwargs)
-        print(f'[SMS] Response: {response}')
         
         # Handle Africa's Talking response format
         if response and 'SMSMessageData' in response:
             msg_data = response['SMSMessageData']
-            # Check for error messages
-            if msg_data.get('Message') and msg_data['Message'] not in ('', 'Success'):
-                error_msg = msg_data['Message']
-                print(f'[SMS] Error: {error_msg}')
-                return {'success': False, 'message': f'SMS error: {error_msg}'}
             # Check recipients
             recipients = msg_data.get('Recipients', [])
             if recipients:
                 for recipient in recipients:
-                    if recipient.get('statusCode') == '000':
-                        print(f'[SMS] Message sent successfully to {phone_number}')
+                    status_code = str(recipient.get('statusCode', ''))
+                    if status_code in {'000', '100', '101', '102'}:
+                        print('[SMS] Message accepted by provider.')
                         return {'success': True, 'message': 'Message sent via SMS'}
                     else:
-                        error_msg = recipient.get('errorMessage', 'Unknown error')
-                        print(f'[SMS] Error for {phone_number}: {error_msg}')
-                        return {'success': False, 'message': f'SMS error: {error_msg}'}
-            # No recipients but no error - might be queued
-            print(f'[SMS] Message sent successfully to {phone_number}')
-            return {'success': True, 'message': 'Message sent via SMS'}
+                        print('[SMS] Provider did not accept the recipient.')
+                        return {'success': False, 'message': 'SMS delivery failed.'}
+            print('[SMS] Provider response included no recipient status.')
+            return {'success': False, 'message': 'SMS delivery could not be confirmed.'}
         
         # Fallback for other response formats
         if response and 'Recipients' in response:
             for recipient in response['Recipients']:
-                if recipient.get('statusCode') == '000':
-                    print(f'[SMS] Message sent successfully to {phone_number}')
+                if str(recipient.get('statusCode', '')) in {'000', '100', '101', '102'}:
+                    print('[SMS] Message accepted by provider.')
                     return {'success': True, 'message': 'Message sent via SMS'}
                 else:
-                    error_msg = recipient.get('errorMessage', 'Unknown error')
-                    print(f'[SMS] Error for {phone_number}: {error_msg}')
-                    return {'success': False, 'message': f'SMS error: {error_msg}'}
+                    print('[SMS] Provider did not accept the recipient.')
+                    return {'success': False, 'message': 'SMS delivery failed.'}
         
-        print(f'[SMS] Unexpected response format: {response}')
-        return {'success': False, 'message': f'Unexpected API response'}
+        print('[SMS] Provider returned an unexpected response.')
+        return {'success': False, 'message': 'SMS delivery failed.'}
 
-    except Exception as e:
-        print(f'[SMS] Failed to send message: {str(e)}')
-        return {'success': False, 'message': f'Failed to send: {str(e)}'}
+    except Exception:
+        print('[SMS] Request to the provider failed.')
+        return {'success': False, 'message': 'SMS delivery failed.'}
 
 
 def send_message(phone_number, message_body):
@@ -158,7 +147,7 @@ def send_message(phone_number, message_body):
 def send_whatsapp_otp(phone_number, otp_code):
     """
     Send OTP via SMS using Africa's Talking API.
-    Falls back to debug mode (returns success with OTP in message) if SMS fails.
+    Does not expose the OTP if SMS delivery fails.
 
     Args:
         phone_number: Recipient phone number (e.g., 0712345678, +254712345678)
@@ -179,23 +168,13 @@ def send_whatsapp_otp(phone_number, otp_code):
         f'Do not share this code with anyone.'
     )
 
-    print(f'[SMS] Sending OTP to {phone_number}...')
     result = _send_via_api(phone_number, message_body)
 
     if result['success']:
-        print(f'[SMS] OTP sent successfully to {phone_number}')
+        print('[SMS] OTP sent successfully.')
         return result
-    else:
-        # Fallback: return success with OTP code in message so the app still works
-        # This allows users to see the OTP in the server log or get a helpful message
-        print(f'[SMS] SMS failed ({result["message"]}), falling back to debug mode')
-        print(f'[SMS] OTP CODE: {otp_code} (for {phone_number})')
-        return {
-            'success': True,
-            'message': f'SMS delivery failed. Your OTP code is: {otp_code}. Please enter this code to continue.',
-            'otpFallback': True,
-            'otpCode': otp_code
-        }
+    print('[SMS] OTP was not delivered.')
+    return {'success': False, 'message': 'SMS delivery failed. Check your number or try again later.'}
 
 
 def verify_otp_code(stored_code, user_input):

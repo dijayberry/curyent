@@ -10,6 +10,7 @@ import templates.book.book as book_module
 import templates.profile.profile as profile_module
 import templates.chat.chat as chat_module
 import templates.notifications.noti as noti_module
+import templates.social.social as social_module
 
 admin_bp = Blueprint('admin', __name__, url_prefix='/admin')
 
@@ -190,6 +191,7 @@ def get_all_db_info():
         ('chatbase.db', chat_module.get_db, chat_module.CHAT_DB_PATH),
         ('notibase.db', noti_module.get_db, noti_module.NOTI_DB_PATH),
         ('admin.db', admin_db.get_db, admin_db.ADMIN_DB_PATH),
+        ('social.db', social_module.get_social_db, social_module.SOCIAL_DB_PATH),
     ]
 
     db_info = []
@@ -242,6 +244,7 @@ def browse_table(db_name, table_name):
         'chatbase.db': chat_module.get_db,
         'notibase.db': noti_module.get_db,
         'admin.db': admin_db.get_db,
+        'social.db': social_module.get_social_db,
     }
 
     get_conn_func = db_map.get(db_name)
@@ -633,11 +636,16 @@ def api_reset_databases():
     try:
         from curyent import reset_all_databases
         success, failed = reset_all_databases()
-        return jsonify({
-            'success': True,
+        result = {
+            'success': not failed,
             'reset_success': success,
-            'reset_failed': failed
-        })
+            'reset_failed': failed,
+            'reset_preserved': ['admin.db (admin access and UI settings)'],
+        }
+        if failed:
+            result['error'] = 'Reset incomplete. Some data may remain; review the failed items.'
+            return jsonify(result), 500
+        return jsonify(result)
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
 

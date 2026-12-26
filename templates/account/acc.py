@@ -1,9 +1,44 @@
 from flask import Blueprint, render_template, jsonify, request, session, redirect, url_for
+from functools import wraps
+import json
+import os
 import re
+import secrets
+import time
 import templates.account.db as db
 import templates.account.whatsapp as whatsapp
 
 account_bp = Blueprint('account', __name__)
+
+REGISTRATION_PATHS = {
+    '/account/client', '/account/djs', '/account/venue',
+    '/account/photographer', '/account/tents', '/account/caterer',
+}
+
+
+def require_webauthn_registration(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if request.method != 'POST':
+            return view(*args, **kwargs)
+        ticket = request.form.get('webauthn_ticket', '')
+        if not db.validate_webauthn_registration(
+                ticket, request.form.get('username', '').strip(),
+                request.form.get('email', '').strip(), request.path):
+            return jsonify({
+                'success': False,
+                'message': 'Complete passkey verification before creating your account.',
+            }), 403
+        request.environ['curyent.webauthn_ticket'] = ticket
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def webauthn_settings():
+    return (
+        os.environ.get('WEBAUTHN_RP_ID', 'curyent.com').strip(),
+        os.environ.get('WEBAUTHN_ORIGIN', 'https://www.curyent.com').rstrip('/'),
+    )
 
 
 def normalize_phone(phone):
@@ -63,6 +98,7 @@ def sync_all_dbs():
 
 
 @account_bp.route('/account/client', methods=['GET', 'POST'])
+@require_webauthn_registration
 def client():
     if request.method == 'POST':
         username = request.form.get('username', '').strip()
@@ -100,7 +136,10 @@ def client():
             return render_template('account/client.html', error='Email already registered')
 
         # Register user as client (no title for clients)
-        user_id = db.register_user(username, email, password, 'client', phone, location, profile_image, title=None)
+        user_id = db.register_user(
+            username, email, password, 'client', phone, location, profile_image, title=None,
+            webauthn_ticket=request.environ.get('curyent.webauthn_ticket'), registration_path=request.path,
+        )
 
         if user_id is None:
             return render_template('account/client.html', error='Failed to register user')
@@ -109,6 +148,7 @@ def client():
         sync_all_dbs()
 
         # Auto-login after successful registration
+        session.clear()
         session['user_id'] = user_id
         session['username'] = username
 
@@ -119,6 +159,7 @@ def client():
 
 
 @account_bp.route('/account/djs', methods=['GET', 'POST'])
+@require_webauthn_registration
 def djs():
     if request.method == 'POST':
         # Collect form data
@@ -221,7 +262,10 @@ def djs():
             return jsonify({'success': False, 'message': 'Email already registered'}), 400
         
         # Register user with profile image and title
-        user_id = db.register_user(username, email, password, 'dj', phone, location, profile_image, title='DJ')
+        user_id = db.register_user(
+            username, email, password, 'dj', phone, location, profile_image, title='DJ',
+            webauthn_ticket=request.environ.get('curyent.webauthn_ticket'), registration_path=request.path,
+        )
         
         if user_id is None:
             return jsonify({'success': False, 'message': 'Failed to register user'}), 500
@@ -270,6 +314,7 @@ def djs():
         sync_all_dbs()
 
         # Auto-login after successful registration
+        session.clear()
         session['user_id'] = user_id
         session['username'] = username
         
@@ -279,6 +324,7 @@ def djs():
 
 
 @account_bp.route('/account/venue', methods=['GET', 'POST'])
+@require_webauthn_registration
 def venue():
     if request.method == 'POST':
         username = request.form.get('username', '').strip()
@@ -300,7 +346,10 @@ def venue():
         if db.email_exists(email):
             return jsonify({'success': False, 'message': 'Email already registered'}), 400
         
-        user_id = db.register_user(username, email, password, 'venue', phone, location, title='Venue Owner')
+        user_id = db.register_user(
+            username, email, password, 'venue', phone, location, title='Venue Owner',
+            webauthn_ticket=request.environ.get('curyent.webauthn_ticket'), registration_path=request.path,
+        )
         
         if user_id is None:
             return jsonify({'success': False, 'message': 'Failed to register user'}), 500
@@ -327,6 +376,7 @@ def venue():
         sync_all_dbs()
 
         # Auto-login after successful registration
+        session.clear()
         session['user_id'] = user_id
         session['username'] = username
         
@@ -336,6 +386,7 @@ def venue():
 
 
 @account_bp.route('/account/photographer', methods=['GET', 'POST'])
+@require_webauthn_registration
 def photographer():
     if request.method == 'POST':
         username = request.form.get('username', '').strip()
@@ -357,7 +408,10 @@ def photographer():
         if db.email_exists(email):
             return jsonify({'success': False, 'message': 'Email already registered'}), 400
         
-        user_id = db.register_user(username, email, password, 'photographer', phone, location, title='Photographer')
+        user_id = db.register_user(
+            username, email, password, 'photographer', phone, location, title='Photographer',
+            webauthn_ticket=request.environ.get('curyent.webauthn_ticket'), registration_path=request.path,
+        )
         
         if user_id is None:
             return jsonify({'success': False, 'message': 'Failed to register user'}), 500
@@ -384,6 +438,7 @@ def photographer():
         sync_all_dbs()
 
         # Auto-login after successful registration
+        session.clear()
         session['user_id'] = user_id
         session['username'] = username
         
@@ -393,6 +448,7 @@ def photographer():
 
 
 @account_bp.route('/account/tents', methods=['GET', 'POST'])
+@require_webauthn_registration
 def tents():
     if request.method == 'POST':
         username = request.form.get('username', '').strip()
@@ -414,7 +470,10 @@ def tents():
         if db.email_exists(email):
             return jsonify({'success': False, 'message': 'Email already registered'}), 400
         
-        user_id = db.register_user(username, email, password, 'tent', phone, location, title='Tent Rental')
+        user_id = db.register_user(
+            username, email, password, 'tent', phone, location, title='Tent Rental',
+            webauthn_ticket=request.environ.get('curyent.webauthn_ticket'), registration_path=request.path,
+        )
         
         if user_id is None:
             return jsonify({'success': False, 'message': 'Failed to register user'}), 500
@@ -449,6 +508,7 @@ def tents():
         sync_all_dbs()
 
         # Auto-login after successful registration
+        session.clear()
         session['user_id'] = user_id
         session['username'] = username
         
@@ -458,6 +518,7 @@ def tents():
 
 
 @account_bp.route('/account/caterer', methods=['GET', 'POST'])
+@require_webauthn_registration
 def caterer():
     if request.method == 'POST':
         username = request.form.get('username', '').strip()
@@ -479,7 +540,10 @@ def caterer():
         if db.email_exists(email):
             return jsonify({'success': False, 'message': 'Email already registered'}), 400
         
-        user_id = db.register_user(username, email, password, 'caterer', phone, location, title='Caterer')
+        user_id = db.register_user(
+            username, email, password, 'caterer', phone, location, title='Caterer',
+            webauthn_ticket=request.environ.get('curyent.webauthn_ticket'), registration_path=request.path,
+        )
         
         if user_id is None:
             return jsonify({'success': False, 'message': 'Failed to register user'}), 500
@@ -515,6 +579,7 @@ def caterer():
         sync_all_dbs()
 
         # Auto-login after successful registration
+        session.clear()
         session['user_id'] = user_id
         session['username'] = username
         
@@ -544,6 +609,7 @@ def logi():
             sync_all_dbs()
 
             # Set session and redirect to home page
+            session.clear()
             session['user_id'] = user['id']
             session['username'] = user['username']
             return redirect(url_for('home'))
@@ -552,6 +618,172 @@ def logi():
             return render_template('account/logi.html', error='Invalid password')
     
     return render_template('account/logi.html')
+
+
+@account_bp.route('/api/webauthn/register/options', methods=['POST'])
+def webauthn_registration_options():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'message': 'Invalid passkey registration request.'}), 400
+    username = str(data.get('username', '')).strip()
+    email = str(data.get('email', '')).strip()
+    registration_path = data.get('registration_path', '')
+
+    if (not isinstance(registration_path, str) or registration_path not in REGISTRATION_PATHS or
+            not username or len(username) > 100 or
+            not email or len(email) > 254):
+        return jsonify({'success': False, 'message': 'Enter a valid username and email address.'}), 400
+    if db.username_exists(username):
+        return jsonify({'success': False, 'message': 'Username already exists.'}), 409
+    if db.email_exists(email):
+        return jsonify({'success': False, 'message': 'Email already registered.'}), 409
+
+    try:
+        from webauthn import generate_registration_options, options_to_json
+        from webauthn.helpers.structs import (
+            AuthenticatorSelectionCriteria,
+            ResidentKeyRequirement,
+            UserVerificationRequirement,
+        )
+
+        rp_id, _ = webauthn_settings()
+        user_handle = secrets.token_bytes(32)
+        options = generate_registration_options(
+            rp_id=rp_id,
+            rp_name='CURYENT',
+            user_id=user_handle,
+            user_name=email,
+            user_display_name=username,
+            authenticator_selection=AuthenticatorSelectionCriteria(
+                resident_key=ResidentKeyRequirement.REQUIRED,
+                user_verification=UserVerificationRequirement.REQUIRED,
+            ),
+        )
+        ticket = secrets.token_urlsafe(32)
+        db.save_webauthn_registration_challenge(
+            ticket, options.challenge, user_handle, username, email,
+            registration_path, time.time() + 300,
+        )
+        return jsonify({
+            'success': True,
+            'ticket': ticket,
+            'publicKey': json.loads(options_to_json(options)),
+        })
+    except ImportError:
+        return jsonify({'success': False, 'message': 'Passkey support is not installed on the server.'}), 503
+    except Exception:
+        return jsonify({'success': False, 'message': 'Could not start passkey registration. Please try again.'}), 500
+
+
+@account_bp.route('/api/webauthn/register/verify', methods=['POST'])
+def webauthn_registration_verify():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'message': 'Invalid passkey response.'}), 400
+    ticket = str(data.get('ticket', ''))
+    credential = data.get('credential')
+    pending = db.get_webauthn_registration_challenge(ticket)
+    if (not pending or pending['verified'] or pending['expires_at'] <= time.time() or
+            not isinstance(credential, dict)):
+        return jsonify({'success': False, 'message': 'Passkey request expired. Please try again.'}), 400
+
+    try:
+        from webauthn import verify_registration_response
+
+        rp_id, origin = webauthn_settings()
+        verification = verify_registration_response(
+            credential=credential,
+            expected_challenge=pending['challenge'],
+            expected_rp_id=rp_id,
+            expected_origin=origin,
+            require_user_verification=True,
+        )
+        response_data = credential.get('response', {})
+        transports = response_data.get('transports', []) if isinstance(response_data, dict) else []
+        if not isinstance(transports, list):
+            transports = []
+        transports = [value for value in transports if isinstance(value, str)]
+        if not db.mark_webauthn_registration_verified(
+                ticket, verification.credential_id, verification.credential_public_key,
+                verification.sign_count, json.dumps(transports)):
+            return jsonify({'success': False, 'message': 'Passkey request expired. Please start again.'}), 400
+        return jsonify({'success': True, 'message': 'Passkey verified. Creating your account.'})
+    except ImportError:
+        return jsonify({'success': False, 'message': 'Passkey support is not installed on the server.'}), 503
+    except Exception:
+        return jsonify({'success': False, 'message': 'Passkey verification failed. Please try again.'}), 400
+
+
+@account_bp.route('/api/webauthn/authentication/options', methods=['POST'])
+def webauthn_authentication_options():
+    try:
+        from webauthn import generate_authentication_options, options_to_json
+        from webauthn.helpers.structs import UserVerificationRequirement
+
+        rp_id, _ = webauthn_settings()
+        options = generate_authentication_options(
+            rp_id=rp_id,
+            user_verification=UserVerificationRequirement.REQUIRED,
+        )
+        ticket = secrets.token_urlsafe(32)
+        db.save_webauthn_authentication_challenge(ticket, options.challenge, time.time() + 300)
+        return jsonify({
+            'success': True,
+            'ticket': ticket,
+            'publicKey': json.loads(options_to_json(options)),
+        })
+    except ImportError:
+        return jsonify({'success': False, 'message': 'Passkey support is not installed on the server.'}), 503
+    except Exception:
+        return jsonify({'success': False, 'message': 'Could not start passkey sign-in. Please try again.'}), 500
+
+
+@account_bp.route('/api/webauthn/authentication/verify', methods=['POST'])
+def webauthn_authentication_verify():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'message': 'Invalid passkey sign-in request.'}), 400
+    ticket = str(data.get('ticket', ''))
+    credential = data.get('credential')
+    challenge = db.get_webauthn_authentication_challenge(ticket)
+    if (not challenge or challenge['expires_at'] <= time.time() or
+            not isinstance(credential, dict)):
+        return jsonify({'success': False, 'message': 'Passkey sign-in request expired. Please try again.'}), 400
+
+    try:
+        from webauthn import base64url_to_bytes, verify_authentication_response
+
+        credential_id = base64url_to_bytes(credential.get('rawId', ''))
+        stored_credential = db.get_webauthn_credential(credential_id)
+        response_data = credential.get('response', {})
+        user_handle = response_data.get('userHandle') if isinstance(response_data, dict) else None
+        if (not stored_credential or not user_handle or
+                base64url_to_bytes(user_handle) != stored_credential['user_handle']):
+            return jsonify({'success': False, 'message': 'Passkey sign-in failed. Check the passkey and try again.'}), 401
+
+        rp_id, origin = webauthn_settings()
+        verification = verify_authentication_response(
+            credential=credential,
+            expected_challenge=challenge['challenge'],
+            expected_rp_id=rp_id,
+            expected_origin=origin,
+            credential_public_key=stored_credential['credential_public_key'],
+            credential_current_sign_count=stored_credential['sign_count'],
+            require_user_verification=True,
+        )
+        if (verification.credential_id != credential_id or
+                not db.complete_webauthn_authentication(
+                    ticket, credential_id, verification.new_sign_count)):
+            return jsonify({'success': False, 'message': 'Passkey sign-in failed. Please try again.'}), 401
+
+        session.clear()
+        session['user_id'] = stored_credential['user_id']
+        session['username'] = stored_credential['username']
+        return jsonify({'success': True, 'redirect': url_for('home')})
+    except ImportError:
+        return jsonify({'success': False, 'message': 'Passkey support is not installed on the server.'}), 503
+    except Exception:
+        return jsonify({'success': False, 'message': 'Passkey sign-in failed. Check the passkey and try again.'}), 401
 
 
 @account_bp.route('/otp')
@@ -568,43 +800,8 @@ def otp():
 
 @account_bp.route('/api/prepare-otp', methods=['POST'])
 def prepare_otp():
-    """Validate phone, send OTP, and store verification flag in session for registration flow."""
-    data = request.get_json()
-    phone = data.get('phone', '').strip()
-
-    if not phone:
-        return jsonify({'success': False, 'message': 'Phone number is required'}), 400
-
-    # Normalize phone number
-    normalized, msg = normalize_phone(phone)
-    if normalized is None:
-        return jsonify({'success': False, 'message': msg}), 400
-
-    # Generate and send OTP
-    otp_code = whatsapp.generate_otp()
-    db.save_otp_code(normalized, otp_code)
-    result = whatsapp.send_whatsapp_otp(normalized, otp_code)
-
-    # Store phone in session for registration flow
-    session['otp_phone'] = normalized
-    session['otp_verified'] = False
-
-    if result['success']:
-        response_data = {
-            'success': True,
-            'message': result['message'],
-            'phone': normalized
-        }
-        # Pass through OTP fallback data if SMS failed but we have the code
-        if result.get('otpFallback'):
-            response_data['otpFallback'] = True
-            response_data['otpCode'] = result.get('otpCode', '')
-        return jsonify(response_data)
-    else:
-        return jsonify({
-            'success': False,
-            'message': 'Failed to send OTP'
-        }), 500
+    """Reject the retired signup OTP flow; registrations now require passkeys."""
+    return jsonify({'success': False, 'message': 'Signup now uses a passkey instead of SMS OTP.'}), 410
 
 
 # =========================
@@ -614,6 +811,9 @@ def prepare_otp():
 @account_bp.route('/api/complete-registration', methods=['POST'])
 def complete_registration():
     """After OTP is verified, retrieve stored form data and complete registration."""
+    return jsonify({'success': False, 'message': 'Signup now uses passkey verification.'}), 410
+
+    # Kept temporarily for compatibility with older deployed browser pages.
     import json as json_mod
 
     # Check OTP verification
@@ -860,7 +1060,11 @@ def check_email():
 def forgot_password():
     """Handle forgot password flow: look up email, find phone, send OTP.
     If email doesn't exist, return a redirect to the role registration page."""
-    data = request.get_json()
+    session.pop('otp_verified', None)
+    session.pop('otp_phone', None)
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'message': 'Email is required'}), 400
     email = data.get('email', '').strip().lower()
 
     if not email:
@@ -900,21 +1104,18 @@ def forgot_password():
             'phone': phone
         })
     else:
-        # WhatsApp send failed, but OTP is still saved in DB
-        # Return success so the user can proceed to the OTP verification page
-        # and retry sending the OTP from there
-        print(f'[Forgot Password] WhatsApp send failed for {phone}, but OTP is saved in DB')
+        # Allow the user to reach the recovery screen and retry SMS delivery.
         return jsonify({
             'success': True,
             'emailExists': True,
-            'message': 'OTP generation failed. Please try sending again, or contact support.',
+            'message': 'SMS delivery failed. Please try sending again from the next screen.',
             'phone': phone,
             'otpSent': False
         })
 
 
 # =========================
-# API: Send OTP via WhatsApp
+# API: Send SMS OTP for password recovery
 # =========================
 
 @account_bp.route('/api/send-otp', methods=['POST'])
@@ -925,11 +1126,14 @@ def send_otp():
     if not phone:
         return jsonify({'success': False, 'message': 'Phone number is required'}), 400
 
-    # Normalize phone number using the same function as prepare-otp
+    # Normalize the phone number before sending the recovery code.
     normalized, msg = normalize_phone(phone)
     if normalized is None:
         return jsonify({'success': False, 'message': msg}), 400
     phone = normalized
+
+    session.pop('otp_verified', None)
+    session.pop('otp_phone', None)
 
     # Generate OTP code
     otp_code = whatsapp.generate_otp()
@@ -937,7 +1141,7 @@ def send_otp():
     # Save to database
     db.save_otp_code(phone, otp_code)
 
-    # Send via WhatsApp
+    # Send via SMS.
     result = whatsapp.send_whatsapp_otp(phone, otp_code)
 
     if result['success']:
@@ -946,15 +1150,12 @@ def send_otp():
             'message': result['message'],
             'phone': phone
         })
-    else:
-        # WhatsApp send failed, but OTP is still saved in DB
-        print(f'[Send OTP] WhatsApp send failed for {phone}, but OTP is saved in DB')
-        return jsonify({
-            'success': True,
-            'message': 'OTP saved but WhatsApp delivery failed. Please try sending again.',
-            'phone': phone,
-            'otpSent': False
-        })
+    return jsonify({
+        'success': False,
+        'message': 'SMS delivery failed. Check your number or try again later.',
+        'phone': phone,
+        'otpSent': False,
+    }), 502
 
 
 # =========================
@@ -970,7 +1171,7 @@ def verify_otp():
     if not phone or not otp_code:
         return jsonify({'success': False, 'message': 'Phone number and OTP code are required'}), 400
 
-    # Normalize phone number using the same function as prepare-otp
+    # Normalize the phone number before checking the recovery code.
     normalized, msg = normalize_phone(phone)
     if normalized is None:
         return jsonify({'success': False, 'message': msg}), 400
@@ -1015,7 +1216,7 @@ def reset_password():
     phone = normalized
 
     # Check OTP verification
-    if not session.get('otp_verified'):
+    if not session.get('otp_verified') or session.get('otp_phone') != phone:
         return jsonify({'success': False, 'message': 'Phone not verified'}), 400
 
     # Find user by phone number
@@ -1034,6 +1235,8 @@ def reset_password():
     cursor.execute('UPDATE users SET password = ? WHERE id = ?', (hashed_password, user['id']))
     conn.commit()
     conn.close()
+    session.pop('otp_verified', None)
+    session.pop('otp_phone', None)
 
     return jsonify({
         'success': True,

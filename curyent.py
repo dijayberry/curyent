@@ -10,7 +10,14 @@ from templates.admin import admin_bp
 from templates.social import social_bp
 
 app = Flask(__name__)
-app.secret_key = 'curyent-secret-key'
+app.secret_key = os.environ.get('SECRET_KEY')
+if not app.secret_key:
+    raise RuntimeError('Set a unique, random SECRET_KEY before starting CURYENT.')
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['SESSION_COOKIE_SECURE'] = os.environ.get(
+    'WEBAUTHN_ORIGIN', 'https://www.curyent.com'
+).startswith('https://')
 app.register_blueprint(account_bp)
 app.register_blueprint(book_bp)
 app.register_blueprint(profile_bp)
@@ -225,6 +232,7 @@ def reset_all_databases():
     import templates.profile.profile as profile_module
     import templates.chat.chat as chat_module
     import templates.notifications.noti as noti_module
+    import templates.social.social as social_module
     import glob
     import time
 
@@ -234,17 +242,18 @@ def reset_all_databases():
 
     def safe_reset(reset_func, name):
         """Try to reset a database with retries for locked files."""
+        last_error = None
         for attempt in range(max_retries):
             try:
                 reset_func()
                 return True, name
-            except PermissionError:
+            except PermissionError as error:
+                last_error = error
                 if attempt < max_retries - 1:
                     time.sleep(retry_delay)
-                else:
-                    return False, name
-            except Exception:
-                return False, name
+            except Exception as error:
+                return False, f'{name}: {error}'
+        return False, f'{name}: {last_error}'
 
     results = []
     results.append(safe_reset(main_db.reset_db, "curyent.db"))
@@ -252,6 +261,7 @@ def reset_all_databases():
     results.append(safe_reset(profile_module.reset_probase_db, "probase.db"))
     results.append(safe_reset(chat_module.reset_db, "chatbase.db"))
     results.append(safe_reset(noti_module.reset_db, "notibase.db"))
+    results.append(safe_reset(social_module.reset_social_db, "social.db"))
 
     # Clear uploaded files
     upload_dir = os.path.join(os.path.dirname(__file__), 'static', 'uploads')
@@ -259,11 +269,14 @@ def reset_all_databases():
     for f in upload_files:
         try:
             os.remove(f)
-        except OSError:
-            pass
+        except OSError as error:
+            results.append((False, f"static/uploads/{os.path.basename(f)}: {error}"))
 
     # Ensure uploads directory exists for future uploads
-    os.makedirs(upload_dir, exist_ok=True)
+    try:
+        os.makedirs(upload_dir, exist_ok=True)
+    except OSError as error:
+        results.append((False, f"static/uploads directory: {error}"))
 
     # Return summary
     success = [name for ok, name in results if ok]

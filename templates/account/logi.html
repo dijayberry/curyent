@@ -71,6 +71,11 @@
                 <i class="fas fa-sign-in-alt"></i> Sign In
             </button>
 
+            <button type="button" class="submit-btn" id="passkey-sign-in" style="margin-top: 12px;">
+                <i class="fas fa-fingerprint"></i> Sign in with a Passkey
+            </button>
+            <p id="passkey-login-status" class="field-status" role="status" aria-live="polite"></p>
+
         </form>
 
     </div>
@@ -84,7 +89,7 @@
             <div class="modal-header">
                 <i class="fas fa-key"></i>
                 <h2>Forgot Password</h2>
-                <p>Enter your registered email to receive a verification code on your phone</p>
+                <p>Enter your registered email to receive an SMS verification code on your phone</p>
             </div>
             <div class="modal-body">
                 <div class="form-group">
@@ -95,7 +100,7 @@
                     <div class="field-status" id="forgot-email-status"></div>
                 </div>
                 <button type="button" class="send-otp-btn" id="forgot-send-otp-btn">
-                    <i class="fab fa-whatsapp"></i> Send OTP via WhatsApp
+                    <i class="fas fa-comment-sms"></i> Send SMS Code
                 </button>
             </div>
         </div>
@@ -194,9 +199,9 @@
                 .then(function (data) {
                     if (data.success) {
                         if (data.otpSent === false) {
-                            // OTP saved but WhatsApp delivery failed — warn user but still redirect
+                            // SMS delivery failed — explain that the user should retry.
                             forgotEmailStatus.className = 'field-status error';
-                            forgotEmailStatus.innerHTML = '<i class="fas fa-exclamation-triangle"></i> ' + (data.message || 'WhatsApp delivery failed. You can retry sending OTP on the next page.');
+                            forgotEmailStatus.innerHTML = '<i class="fas fa-exclamation-triangle"></i> ' + (data.message || 'SMS delivery failed. You can retry from the next page.');
                         } else {
                             // OTP sent successfully
                             forgotEmailStatus.className = 'field-status success';
@@ -217,14 +222,14 @@
                     } else {
                         // Other error (no phone, send failed, etc.)
                         forgotSendOtpBtn.disabled = false;
-                        forgotSendOtpBtn.innerHTML = '<i class="fab fa-whatsapp"></i> Send OTP via WhatsApp';
+                        forgotSendOtpBtn.innerHTML = '<i class="fas fa-comment-sms"></i> Send SMS Code';
                         forgotEmailStatus.className = 'field-status error';
                         forgotEmailStatus.innerHTML = '<i class="fas fa-exclamation-triangle"></i> ' + (data.message || 'Failed to send OTP');
                     }
                 })
                 .catch(function () {
                     forgotSendOtpBtn.disabled = false;
-                    forgotSendOtpBtn.innerHTML = '<i class="fab fa-whatsapp"></i> Send OTP via WhatsApp';
+                    forgotSendOtpBtn.innerHTML = '<i class="fas fa-comment-sms"></i> Send SMS Code';
                     forgotEmailStatus.className = 'field-status error';
                     forgotEmailStatus.innerHTML = '<i class="fas fa-times-circle"></i> Network error. Please try again.';
                 });
@@ -241,6 +246,7 @@
             });
         }
     </script>
+    <script src="/static/js/passkey-login.js"></script>
 
     <!-- Footer -->
     <footer class="site-footer">

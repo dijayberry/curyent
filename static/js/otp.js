@@ -20,16 +20,10 @@ var verifyBtn = document.getElementById('verify-btn');
 var resendBtn = document.getElementById('resend-btn');
 var otpTimer = document.getElementById('otp-timer');
 
-var otpFallbackCodeEl = document.getElementById('otp-fallback-code');
-var otpFallbackCodeValueEl = document.getElementById('otp-fallback-code-value');
-
 var otpTimerInterval = null;
 var currentPhone = '';
 
-// Registration context
-var isRegistration = document.getElementById('otp-is-register');
 var prefillPhone = document.getElementById('otp-phone');
-var isRegistering = isRegistration && isRegistration.value === '1';
 
 // Forgot password context
 var isForgotEl = document.getElementById('otp-is-forgot');
@@ -40,40 +34,6 @@ var isForgotPassword = isForgotEl && isForgotEl.value === '1';
 // =========================
 
 (function init() {
-    // Update UI for registration context
-    if (isRegistering) {
-        var titleEl = document.getElementById('otp-title');
-        var subtitleEl = document.getElementById('otp-subtitle');
-        if (titleEl) titleEl.textContent = 'Verify Your Phone';
-        if (subtitleEl) subtitleEl.textContent = 'We need to verify your phone before creating your account';
-
-        // Pre-fill phone number if provided
-        if (prefillPhone && prefillPhone.value) {
-            var fullPhone = prefillPhone.value;
-            // Parse country code and local number
-            var countryCode = '+254';
-            var localNumber = fullPhone;
-
-            // Try to detect country code
-            for (var i = 0; i < countryCodeSelect.options.length; i++) {
-                var opt = countryCodeSelect.options[i].value;
-                if (fullPhone.startsWith(opt)) {
-                    countryCode = opt;
-                    localNumber = fullPhone.substring(opt.length);
-                    break;
-                }
-            }
-
-            countryCodeSelect.value = countryCode;
-            phoneInput.value = localNumber;
-            currentPhone = fullPhone;
-
-            // Auto-send OTP
-            setTimeout(function () {
-                sendOtpBtn.click();
-            }, 500);
-        }
-    }
 
     // Update UI for forgot password context
     if (isForgotPassword) {
@@ -148,79 +108,25 @@ if (sendOtpBtn) {
         .then(function (response) { return response.json(); })
         .then(function (data) {
             if (data.success) {
-                if (data.otpFallback) {
-                    // SMS failed but OTP code is available — show it on screen
-                    otpFallbackCode = data.otpCode; // Store for timer
-                    phoneStatus.className = 'field-status warning';
-                    phoneStatus.innerHTML = '<i class="fas fa-exclamation-triangle"></i> SMS not available. Your OTP code is: <strong>' + data.otpCode + '</strong>';
-
-                    // Transition to step 2 after a longer delay so the user can read the code
-                    setTimeout(function () {
-                        stepPhone.style.display = 'none';
-                        stepOtp.style.display = 'block';
-                        sentPhoneLabel.textContent = data.phone || currentPhone;
-
-                        // Show the OTP code prominently in the dedicated display area
-                        if (otpFallbackCodeValueEl) {
-                            otpFallbackCodeValueEl.textContent = data.otpCode;
-                        }
-                        if (otpFallbackCodeEl) {
-                            otpFallbackCodeEl.style.display = 'block';
-                        }
-
-                        // Auto-fill the OTP code
-                        otpCodeInput.value = data.otpCode;
-                        otpCodeInput.focus();
-
-                        // Start countdown timer (5 minutes) - timer will show the OTP code
-                        startOtpTimer(300);
-                    }, 2000);
-                } else if (data.otpSent === false) {
-                    // WhatsApp delivery failed — warn user but still proceed to OTP step
-                    phoneStatus.className = 'field-status error';
-                    phoneStatus.innerHTML = '<i class="fas fa-exclamation-triangle"></i> ' + (data.message || 'WhatsApp delivery failed. The phone may not be on WhatsApp, or the free trial rate limit (1 message/min) has been reached. You can retry on the next page.');
-
-                    // Transition to step 2 after a longer delay so the user can read the warning
-                    setTimeout(function () {
-                        stepPhone.style.display = 'none';
-                        stepOtp.style.display = 'block';
-                        sentPhoneLabel.textContent = data.phone || currentPhone;
-                        otpCodeInput.focus();
-
-                        // Show a warning in the OTP step about rate limiting
-                        if (otpTimer) {
-                            otpTimer.innerHTML = '<i class="fas fa-exclamation-triangle"></i> Free trial: wait 60 seconds before retrying.';
-                        }
-                        // Start a 60-second cooldown before allowing resend
-                        startOtpTimer(60);
-                    }, 1500);
-                } else {
-                    // Show success message
-                    phoneStatus.className = 'field-status success';
-                    phoneStatus.innerHTML = '<i class="fas fa-check-circle"></i> OTP sent to ' + (data.phone || currentPhone);
-
-                    // Transition to step 2
-                    setTimeout(function () {
-                        stepPhone.style.display = 'none';
-                        stepOtp.style.display = 'block';
-                        sentPhoneLabel.textContent = data.phone || currentPhone;
-                        otpCodeInput.focus();
-
-                        // Start countdown timer (5 minutes)
-                        startOtpTimer(300);
-                    }, 800);
-                }
-
+                phoneStatus.className = 'field-status success';
+                phoneStatus.textContent = 'SMS sent to ' + (data.phone || currentPhone);
+                setTimeout(function () {
+                    stepPhone.style.display = 'none';
+                    stepOtp.style.display = 'block';
+                    sentPhoneLabel.textContent = data.phone || currentPhone;
+                    otpCodeInput.focus();
+                    startOtpTimer(300);
+                }, 800);
             } else {
                 sendOtpBtn.disabled = false;
-                sendOtpBtn.innerHTML = '<i class="fab fa-whatsapp"></i> Send OTP via WhatsApp';
+                sendOtpBtn.innerHTML = '<i class="fas fa-comment-sms"></i> Send SMS Code';
                 phoneStatus.className = 'field-status error';
-                phoneStatus.innerHTML = '<i class="fas fa-exclamation-triangle"></i> ' + (data.message || 'Failed to send OTP');
+                phoneStatus.textContent = data.message || 'SMS could not be sent. Please try again later.';
             }
         })
         .catch(function () {
             sendOtpBtn.disabled = false;
-            sendOtpBtn.innerHTML = '<i class="fab fa-whatsapp"></i> Send OTP via WhatsApp';
+            sendOtpBtn.innerHTML = '<i class="fas fa-comment-sms"></i> Send SMS Code';
             phoneStatus.className = 'field-status error';
             phoneStatus.innerHTML = '<i class="fas fa-times-circle"></i> Network error. Please try again.';
         });
@@ -282,64 +188,6 @@ if (verifyBtn) {
                     } else {
                         // Otherwise show success step
                         stepSuccess.style.display = 'block';
-
-                        // If in registration mode, complete registration
-                        if (isRegistering) {
-                            var successTitle = document.getElementById('success-title');
-                            var successMsg = document.getElementById('success-message');
-                            var registeringBox = document.getElementById('registering-box');
-                            var continueBtn = document.getElementById('continue-btn');
-
-                            if (successTitle) successTitle.textContent = 'Phone Verified!';
-                            if (successMsg) successMsg.textContent = 'Creating your account...';
-                            if (registeringBox) registeringBox.style.display = 'block';
-                            if (continueBtn) continueBtn.style.display = 'none';
-
-                            // Get stored form data from sessionStorage
-                            var pendingData = sessionStorage.getItem('pending_registration');
-                            if (pendingData) {
-                                var formData = JSON.parse(pendingData);
-                                fetch('/api/complete-registration', {
-                                    method: 'POST',
-                                    headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify(formData)
-                                })
-                                .then(function (resp) { return resp.json(); })
-                                .then(function (result) {
-                                    if (result.success) {
-                                        if (successMsg) successMsg.textContent = 'Account created successfully! Redirecting...';
-                                        if (registeringBox) registeringBox.style.display = 'none';
-                                        sessionStorage.removeItem('pending_registration');
-                                        setTimeout(function () {
-                                            window.location.href = result.redirect || '/profile';
-                                        }, 1500);
-                                    } else {
-                                        if (successMsg) successMsg.textContent = 'Verification complete but registration failed: ' + (result.message || 'Unknown error');
-                                        if (registeringBox) registeringBox.style.display = 'none';
-                                        if (continueBtn) {
-                                            continueBtn.style.display = 'inline-flex';
-                                            continueBtn.href = '/';
-                                        }
-                                    }
-                                })
-                                .catch(function () {
-                                    if (successMsg) successMsg.textContent = 'Verification complete but network error during registration';
-                                    if (registeringBox) registeringBox.style.display = 'none';
-                                    if (continueBtn) {
-                                        continueBtn.style.display = 'inline-flex';
-                                        continueBtn.href = '/';
-                                    }
-                                });
-                            } else {
-                                // No pending data, just show success
-                                if (successMsg) successMsg.textContent = 'Your phone number has been verified successfully.';
-                                if (registeringBox) registeringBox.style.display = 'none';
-                                if (continueBtn) {
-                                    continueBtn.style.display = 'inline-flex';
-                                    continueBtn.href = '/';
-                                }
-                            }
-                        }
                     }
                 }, 1000);
 
@@ -378,45 +226,15 @@ if (resendBtn) {
         .then(function (response) { return response.json(); })
         .then(function (data) {
             if (data.success) {
-                if (data.otpFallback) {
-                    // SMS failed but OTP code is available — show it on screen
-                    otpFallbackCode = data.otpCode;
-                    otpStatus.className = 'field-status warning';
-                    otpStatus.innerHTML = '<i class="fas fa-exclamation-triangle"></i> SMS not available. Your OTP code is: <strong>' + data.otpCode + '</strong>';
-                    // Show the OTP code prominently
-                    if (otpFallbackCodeValueEl) {
-                        otpFallbackCodeValueEl.textContent = data.otpCode;
-                    }
-                    if (otpFallbackCodeEl) {
-                        otpFallbackCodeEl.style.display = 'block';
-                    }
-                    // Auto-fill the OTP code
-                    otpCodeInput.value = data.otpCode;
-                    resendBtn.disabled = false;
-                    resendBtn.innerHTML = '<i class="fas fa-redo"></i> Resend Code';
-                    // Restart timer - will show the OTP code
-                    startOtpTimer(300);
-                } else if (data.otpSent === false) {
-                    // WhatsApp delivery failed on resend — warn about rate limit
-                    otpStatus.className = 'field-status error';
-                    otpStatus.innerHTML = '<i class="fas fa-exclamation-triangle"></i> ' + (data.message || 'WhatsApp delivery failed. Free trial limit: 1 message per minute. Please wait before retrying.');
-                    resendBtn.disabled = false;
-                    resendBtn.innerHTML = '<i class="fas fa-redo"></i> Resend Code';
-                    // Start a 60-second cooldown
-                    startOtpTimer(60);
-                } else {
-                    otpStatus.className = 'field-status success';
-                    otpStatus.innerHTML = '<i class="fas fa-check-circle"></i> New OTP sent!';
-                    resendBtn.style.display = 'none';
-
-                    // Restart timer
-                    startOtpTimer(300);
-                }
+                otpStatus.className = 'field-status success';
+                otpStatus.textContent = 'New SMS code sent.';
+                resendBtn.style.display = 'none';
+                startOtpTimer(300);
             } else {
                 resendBtn.disabled = false;
                 resendBtn.innerHTML = '<i class="fas fa-redo"></i> Resend Code';
                 otpStatus.className = 'field-status error';
-                otpStatus.innerHTML = '<i class="fas fa-exclamation-triangle"></i> Failed to resend OTP';
+                otpStatus.textContent = data.message || 'SMS could not be sent. Please try again later.';
             }
         })
         .catch(function () {

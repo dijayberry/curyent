@@ -92,6 +92,22 @@ def init_social_db():
     conn.close()
 
 
+def reset_social_db():
+    """Clear copied user records and relationships while retaining the schema."""
+    conn = get_social_db()
+    try:
+        cursor = conn.cursor()
+        cursor.execute('DELETE FROM friends')
+        cursor.execute('DELETE FROM users')
+        cursor.execute("DELETE FROM sqlite_sequence WHERE name IN ('friends', 'users')")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 # =========================
 # Data Helpers
 # =========================

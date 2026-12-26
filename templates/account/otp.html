@@ -13,7 +13,6 @@
 
     <!-- Hidden data for context -->
     <input type="hidden" id="otp-phone" value="{{ phone or '' }}">
-    <input type="hidden" id="otp-is-register" value="{{ is_register or '0' }}">
     <input type="hidden" id="otp-is-forgot" value="{{ is_forgot or '0' }}">
 
     <div class="otp-container">
@@ -27,7 +26,7 @@
         <div class="otp-header">
             <img src="/logo.png" alt="CURYENT" class="header-logo">
             <h1 id="otp-title">Phone Verification</h1>
-            <p id="otp-subtitle">Enter your phone number to receive a WhatsApp OTP code</p>
+            <p id="otp-subtitle">Enter your phone number to receive an SMS verification code</p>
         </div>
 
         <!-- Step 1: Phone Number Input -->
@@ -86,7 +85,7 @@
             </div>
 
             <button type="button" class="send-otp-btn" id="send-otp-btn">
-                <i class="fab fa-whatsapp"></i> Send OTP via WhatsApp
+                <i class="fas fa-comment-sms"></i> Send SMS Code
             </button>
         </div>
 
@@ -98,16 +97,10 @@
             </div>
 
             <div class="otp-info">
-                <i class="fab fa-whatsapp"></i>
-                <span>We sent a 6-digit code to <strong id="sent-phone"></strong></span>
+                <i class="fas fa-comment-sms"></i>
+                <span>We sent a 6-digit SMS code to <strong id="sent-phone"></strong></span>
             </div>
 
-            <!-- OTP Fallback Code Display (shown when SMS is not available) -->
-            <div class="otp-fallback-code" id="otp-fallback-code" style="display:none;">
-                <i class="fas fa-info-circle"></i>
-                <span>SMS not available. Your OTP code is:</span>
-                <strong id="otp-fallback-code-value"></strong>
-            </div>
 
             <div class="form-group">
                 <label for="otp-code">
@@ -134,13 +127,8 @@
             <div class="success-icon">
                 <i class="fas fa-check-circle"></i>
             </div>
-            <h2 id="success-title">Phone Verified!</h2>
-            <p id="success-message">Your phone number has been verified successfully.</p>
-            <div id="registering-box" style="display:none; margin-top:16px;">
-                <div class="field-status checking" style="justify-content:center;font-size:14px;">
-                    <i class="fas fa-spinner fa-spin"></i> Creating your account...
-                </div>
-            </div>
+            <h2>Phone Verified!</h2>
+            <p>Your phone number has been verified successfully.</p>
             <a href="/" class="continue-btn" id="continue-btn">
                 <i class="fas fa-arrow-right"></i> Continue to Home
             </a>

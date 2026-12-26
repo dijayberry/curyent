@@ -10,7 +10,7 @@
 
 **1. Get Started**
 - Visit the CURYENT website and click **Sign In**
-- Register with your phone number and verify via SMS OTP
+- Create an account and set up a passkey on your device (fingerprint, face unlock, device PIN, or security key)
 - Choose your role as **Client**
 
 **2. Discover Service Providers**
@@ -36,7 +36,7 @@
 ### For Service Providers (DJs, Photographers, Caterers, etc.)
 
 **1. Create Your Profile**
-- Register and choose your professional role: **DJ**, **Photographer**, **Caterer**, **Venue**, or **Tent Rental**
+- Register with a passkey and choose your professional role: **DJ**, **Photographer**, **Caterer**, **Venue**, or **Tent Rental**
 - Complete your profile with photos, services offered, pricing, and location
 - Build your online presence to attract more clients
 
@@ -108,7 +108,8 @@
 - **Backend**: Python 3.11 + Flask
 - **Database**: SQLite (6 databases for different modules)
 - **Payments**: M-Pesa (C2B and B2C)
-- **Messaging**: SMS via Africa's Talking API
+- **Authentication**: WebAuthn passkeys for new registrations and passkey sign-in; password sign-in remains available
+- **Messaging**: SMS via Africa's Talking API for password recovery
 - **Frontend**: HTML/CSS/JavaScript
 
 ## Prerequisites
@@ -137,12 +138,11 @@
    pip install -r requirements.txt
    ```
 
-4. **Run the application**:
-   ```bash
-   python curuent.py
-   ```
-
-5. **Open** http://localhost:5000 in your browser
+4. **Set local secrets and passkey settings** before starting the server:
+   - Generate a random secret with `python -c "import secrets; print(secrets.token_hex(32))"`.
+   - PowerShell: `$env:SECRET_KEY = '<generated-secret>'; $env:WEBAUTHN_RP_ID = 'localhost'; $env:WEBAUTHN_ORIGIN = 'http://localhost:5000'`
+   - macOS/Linux: `export SECRET_KEY='<generated-secret>' WEBAUTHN_RP_ID=localhost WEBAUTHN_ORIGIN=http://localhost:5000`
+5. **Run** `python curyent.py` and open http://localhost:5000 in your browser
 
 ## Environment Variables
 
@@ -160,7 +160,9 @@ The following environment variables can be configured:
 | `MPESA_CALLBACK_URL` | Public URL for M-Pesa C2B callback | Optional |
 | `MPESA_B2C_INITIATOR_NAME` | M-Pesa B2C initiator name | Required for B2C payouts |
 | `MPESA_B2C_SECURITY_CREDENTIAL` | Encrypted M-Pesa B2C security credential | Required for B2C payouts |
-| `SECRET_KEY` | Flask secret key for sessions | Optional (defaults to built-in key) |
+| `SECRET_KEY` | Unique random Flask signing key; configure it outside source control | Required |
+| `WEBAUTHN_RP_ID` | Passkey relying-party domain (`curyent.com` in production; `localhost` for local testing) | Required for passkeys |
+| `WEBAUTHN_ORIGIN` | Exact browser origin (`https://www.curyent.com` in production) | Required for passkeys |
 
 ## Deployment to PythonAnywhere (Free, No Credit Card)
 
@@ -199,8 +201,8 @@ PythonAnywhere is a free Python hosting platform that doesn't require a credit c
 ### Step 4: Set Environment Variables
 
 1. In the **"Web"** tab, click **"Variables"** under **"Code"** section
-2. Add the environment variables from the table above using the values issued by your payment and SMS providers. Enter production credentials only if you intend to process live payments.
-3. Keep credentials in the hosting provider's environment-variable settings; never put the values in `wsgi.py`, source files, or Git.
+2. Set `SECRET_KEY` to a new random value and set `WEBAUTHN_RP_ID=curyent.com` and `WEBAUTHN_ORIGIN=https://www.curyent.com`. Add any payment/SMS settings you use; use production payment credentials only if you intend to process live payments.
+3. Keep credentials in the hosting provider's environment-variable settings or the private PythonAnywhere WSGI configuration; never put values in project source files or Git. If using the WSGI file, set these values before its `from curyent import app as application` import.
 4. Click **"Save"**
 
 ### Step 5: Reload the Web App
@@ -213,6 +215,8 @@ PythonAnywhere is a free Python hosting platform that doesn't require a credit c
 Your app will be available at:
 
 **https://dijayberry.pythonanywhere.com**
+
+New-account passkeys are configured for **https://www.curyent.com**. WebAuthn proves control of an authenticator on that site; it does not verify a user's legal identity, phone number, or submitted profile details. SMS OTP remains in use for password recovery.
 
 This free domain includes:
 - Automatic HTTPS/SSL certificate

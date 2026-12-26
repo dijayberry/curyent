@@ -120,6 +120,45 @@ def init_db():
         )
     ''')
 
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS webauthn_registration_challenges (
+            ticket TEXT PRIMARY KEY,
+            challenge BLOB NOT NULL,
+            user_handle BLOB NOT NULL,
+            username TEXT NOT NULL,
+            email TEXT NOT NULL,
+            registration_path TEXT NOT NULL,
+            expires_at REAL NOT NULL,
+            verified INTEGER NOT NULL DEFAULT 0,
+            credential_id BLOB,
+            credential_public_key BLOB,
+            sign_count INTEGER,
+            transports TEXT
+        )
+    ''')
+
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS webauthn_authentication_challenges (
+            ticket TEXT PRIMARY KEY,
+            challenge BLOB NOT NULL,
+            expires_at REAL NOT NULL
+        )
+    ''')
+
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS webauthn_credentials (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            credential_id BLOB UNIQUE NOT NULL,
+            credential_public_key BLOB NOT NULL,
+            user_handle BLOB UNIQUE NOT NULL,
+            sign_count INTEGER NOT NULL DEFAULT 0,
+            transports TEXT NOT NULL DEFAULT '[]',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+    ''')
+
     # Create event_venues table for venue data
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS event_venues (
@@ -216,25 +255,163 @@ def email_exists(email):
     return result is not None
 
 
-def register_user(username, email, password, role, phone=None, location=None, profile_image=None, title=''):
-    """Register a new user in the database. Password is hashed before storage."""
+def register_user(username, email, password, role, phone=None, location=None, profile_image=None, title='',
+                  webauthn_ticket=None, registration_path=None):
+    """Register a user only when its verified passkey ticket is valid."""
+    if not webauthn_ticket or not registration_path:
+        return None
+
     # Hash the password before storing
     hashed_password = generate_password_hash(password)
     
     conn = get_db()
     cursor = conn.cursor()
     try:
+        cursor.execute('''
+            SELECT * FROM webauthn_registration_challenges
+            WHERE ticket = ? AND verified = 1 AND expires_at > ?
+        ''', (webauthn_ticket, time.time()))
+        pending_registration = cursor.fetchone()
+        if (not pending_registration or pending_registration['username'] != username or
+                pending_registration['email'].lower() != email.lower() or
+                pending_registration['registration_path'] != registration_path):
+            conn.rollback()
+            conn.close()
+            return None
+
         cursor.execute(
             'INSERT INTO users (username, email, password, role, title, phone, location, profile_image) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
             (username, email, hashed_password, role, title, phone, location, profile_image)
         )
-        conn.commit()
         user_id = cursor.lastrowid
+
+        cursor.execute('''
+            INSERT INTO webauthn_credentials
+                (user_id, credential_id, credential_public_key, user_handle, sign_count, transports)
+            VALUES (?, ?, ?, ?, ?, ?)
+        ''', (user_id, pending_registration['credential_id'],
+              pending_registration['credential_public_key'], pending_registration['user_handle'],
+              pending_registration['sign_count'], pending_registration['transports']))
+        cursor.execute('DELETE FROM webauthn_registration_challenges WHERE ticket = ?', (webauthn_ticket,))
+
+        conn.commit()
         conn.close()
         return user_id
     except sqlite3.IntegrityError:
         conn.close()
         return None
+
+
+def save_webauthn_registration_challenge(ticket, challenge, user_handle, username, email,
+                                          registration_path, expires_at):
+    conn = get_db()
+    try:
+        conn.execute('DELETE FROM webauthn_registration_challenges WHERE expires_at <= ?', (time.time(),))
+        conn.execute('DELETE FROM webauthn_authentication_challenges WHERE expires_at <= ?', (time.time(),))
+        conn.execute('''
+            INSERT INTO webauthn_registration_challenges
+                (ticket, challenge, user_handle, username, email, registration_path, expires_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        ''', (ticket, challenge, user_handle, username, email, registration_path, expires_at))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_webauthn_registration_challenge(ticket):
+    conn = get_db()
+    try:
+        row = conn.execute(
+            'SELECT * FROM webauthn_registration_challenges WHERE ticket = ?', (ticket,)
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def validate_webauthn_registration(ticket, username, email, registration_path):
+    pending = get_webauthn_registration_challenge(ticket)
+    return bool(
+        pending and pending['verified'] and pending['expires_at'] > time.time() and
+        pending['username'] == username and pending['email'].lower() == email.lower() and
+        pending['registration_path'] == registration_path
+    )
+
+
+def mark_webauthn_registration_verified(ticket, credential_id, credential_public_key,
+                                        sign_count, transports):
+    conn = get_db()
+    try:
+        cursor = conn.execute('''
+            UPDATE webauthn_registration_challenges
+            SET verified = 1, credential_id = ?, credential_public_key = ?, sign_count = ?, transports = ?
+            WHERE ticket = ? AND verified = 0 AND expires_at > ?
+        ''', (credential_id, credential_public_key, sign_count, transports, ticket, time.time()))
+        conn.commit()
+        return cursor.rowcount == 1
+    finally:
+        conn.close()
+
+
+def save_webauthn_authentication_challenge(ticket, challenge, expires_at):
+    conn = get_db()
+    try:
+        conn.execute('DELETE FROM webauthn_authentication_challenges WHERE expires_at <= ?', (time.time(),))
+        conn.execute('''
+            INSERT INTO webauthn_authentication_challenges (ticket, challenge, expires_at)
+            VALUES (?, ?, ?)
+        ''', (ticket, challenge, expires_at))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_webauthn_authentication_challenge(ticket):
+    conn = get_db()
+    try:
+        row = conn.execute(
+            'SELECT * FROM webauthn_authentication_challenges WHERE ticket = ?', (ticket,)
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def get_webauthn_credential(credential_id):
+    conn = get_db()
+    try:
+        row = conn.execute('''
+            SELECT c.*, u.username
+            FROM webauthn_credentials c
+            JOIN users u ON u.id = c.user_id
+            WHERE c.credential_id = ?
+        ''', (credential_id,)).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def complete_webauthn_authentication(ticket, credential_id, new_sign_count):
+    conn = get_db()
+    try:
+        cursor = conn.cursor()
+        cursor.execute('''
+            DELETE FROM webauthn_authentication_challenges
+            WHERE ticket = ? AND expires_at > ?
+        ''', (ticket, time.time()))
+        if cursor.rowcount != 1:
+            conn.rollback()
+            return False
+        cursor.execute('''
+            UPDATE webauthn_credentials SET sign_count = ? WHERE credential_id = ?
+        ''', (new_sign_count, credential_id))
+        if cursor.rowcount != 1:
+            conn.rollback()
+            return False
+        conn.commit()
+        return True
+    finally:
+        conn.close()
 
 
 def get_user_by_username(username):

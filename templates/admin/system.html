@@ -24,13 +24,13 @@
             </div>
             <div class="info-row">
                 <span class="info-label">Databases:</span>
-                <span class="info-value">SQLite (6 files)</span>
+                <span class="info-value">SQLite (7 files)</span>
             </div>
             <div class="info-row">
                 <span class="info-label">Database Files:</span>
                 <span class="info-value">
                     curyent.db, booking.db, probase.db,<br>
-                    chatbase.db, notibase.db, admin.db
+                    chatbase.db, notibase.db, admin.db, social.db
                 </span>
             </div>
             <div class="info-row">
@@ -49,7 +49,7 @@
             <div class="operation-item">
                 <div class="operation-info">
                     <h4>Reset All Databases</h4>
-                    <p>Clear all data from all databases and uploaded files. This cannot be undone.</p>
+                    <p>Clear user, booking, profile, chat, notification, and social data plus uploaded files. Admin access and UI settings are kept. Back up first; this cannot be undone.</p>
                 </div>
                 <button class="btn btn-danger" onclick="resetAllDatabases()">
                     <i class="fas fa-exclamation-triangle"></i> Reset All
@@ -129,7 +129,7 @@
 {% block scripts %}
 <script>
 function resetAllDatabases() {
-    if (confirm('WARNING: This will DELETE ALL DATA from all databases and uploaded files!\n\nThis includes:\n- All users\n- All bookings\n- All messages\n- All notifications\n- All profile images and posts\n\nThis action CANNOT be undone. Are you sure?')) {
+    if (confirm('WARNING: This will DELETE all user accounts, provider profiles, bookings, messages, notifications, posts, reviews, follows, and uploaded files. Admin access and UI settings will be kept.\n\nBack up first. This action CANNOT be undone. Are you sure?')) {
         if (confirm('Final confirmation: Reset ALL databases?')) {
             fetch('/admin/api/reset-databases', {
                 method: 'POST'
@@ -140,7 +140,8 @@ function resetAllDatabases() {
                     showToast('Databases reset successfully', 'success');
                     setTimeout(() => location.reload(), 1000);
                 } else {
-                    showToast('Error: ' + (result.error || 'Unknown error'), 'error');
+                    const failedItems = (result.reset_failed || []).join(', ');
+                    showToast((result.error || 'Reset incomplete') + (failedItems ? ': ' + failedItems : ''), 'error');
                 }
             })
             .catch(error => {
