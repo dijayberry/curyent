@@ -280,6 +280,72 @@ function updateBadgeDisplay(badges, count) {
 
     // Poll every 5 seconds
     setInterval(fetchNotifUnreadCount, 5000);
+
+    function showNotificationToast(notification) {
+        var existingToast = document.getElementById('in-app-notification-toast');
+        if (existingToast) existingToast.remove();
+
+        var toast = document.createElement('div');
+        toast.id = 'in-app-notification-toast';
+        toast.className = 'in-app-notification-toast';
+        toast.setAttribute('role', 'status');
+
+        var content = document.createElement('a');
+        content.className = 'in-app-notification-content';
+        var target = notification.action_url || '/notifications';
+        try {
+            var targetUrl = new URL(target, window.location.origin);
+            content.href = targetUrl.origin === window.location.origin ?
+                targetUrl.pathname + targetUrl.search + targetUrl.hash : '/notifications';
+        } catch (error) {
+            content.href = '/notifications';
+        }
+
+        var title = document.createElement('strong');
+        title.textContent = notification.title || 'New notification';
+        var message = document.createElement('span');
+        message.textContent = notification.message || 'You have a new update.';
+        content.appendChild(title);
+        content.appendChild(message);
+
+        var closeButton = document.createElement('button');
+        closeButton.type = 'button';
+        closeButton.className = 'in-app-notification-close';
+        closeButton.setAttribute('aria-label', 'Dismiss notification');
+        closeButton.textContent = '×';
+        closeButton.addEventListener('click', function () { toast.remove(); });
+
+        toast.appendChild(content);
+        toast.appendChild(closeButton);
+        document.body.appendChild(toast);
+        window.setTimeout(function () {
+            if (toast.isConnected) toast.remove();
+        }, 8000);
+    }
+
+    function fetchLatestUnreadNotification() {
+        fetch('/api/notifications/latest-unread')
+            .then(function (response) { return response.json(); })
+            .then(function (result) {
+                if (!result.success || !result.notification) return;
+                var userId = window.__homeUserId || 'current';
+                var storageKey = 'curyent-last-toast-' + userId;
+                var notificationId = String(result.notification.id);
+                try {
+                    if (window.localStorage.getItem(storageKey) === notificationId) return;
+                    window.localStorage.setItem(storageKey, notificationId);
+                } catch (error) {
+                    // This page session still prevents repeated alerts if local storage is unavailable.
+                    if (window.__curyentLastToastId === notificationId) return;
+                    window.__curyentLastToastId = notificationId;
+                }
+                showNotificationToast(result.notification);
+            })
+            .catch(function () {});
+    }
+
+    fetchLatestUnreadNotification();
+    setInterval(fetchLatestUnreadNotification, 5000);
 })();
 
 // =========================

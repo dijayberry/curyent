@@ -8,6 +8,9 @@
     var uninstallDialog = document.getElementById('uninstall-dialog');
     var uninstallInstructions = document.getElementById('uninstall-instructions');
     var closeUninstallDialogButton = document.getElementById('close-uninstall-dialog');
+    var pushButton = document.getElementById('push-notifications-toggle');
+    var pushButtonLabel = document.getElementById('push-notifications-label');
+    var pushStatus = document.getElementById('push-notifications-status');
     var deferredPrompt = null;
     var installedSessionKey = 'curyent-installed-this-session';
     var userAgent = navigator.userAgent || '';
@@ -114,11 +117,151 @@
         });
     }
 
+    function setPushStatus(message) {
+        if (pushStatus) pushStatus.textContent = message;
+    }
+
+    function base64UrlToUint8Array(value) {
+        var padding = '='.repeat((4 - value.length % 4) % 4);
+        var base64 = (value + padding).replace(/-/g, '+').replace(/_/g, '/');
+        var rawData = window.atob(base64);
+        var output = new Uint8Array(rawData.length);
+        for (var index = 0; index < rawData.length; index += 1) {
+            output[index] = rawData.charCodeAt(index);
+        }
+        return output;
+    }
+
+    async function configurePushNotifications(registration) {
+        if (!pushButton || !isStandalone) return;
+        pushButton.hidden = false;
+
+        if (!('PushManager' in window) || !('Notification' in window)) {
+            pushButton.disabled = true;
+            setPushStatus('This app or browser does not support background notifications.');
+            return;
+        }
+
+        try {
+            var configResponse = await fetch('/api/notifications/push-config', { credentials: 'same-origin' });
+            var config = await configResponse.json();
+            if (!configResponse.ok || !config.enabled || !config.public_key) {
+                pushButton.disabled = true;
+                setPushStatus('Background notifications are not configured for CURYENT yet.');
+                return;
+            }
+
+            var subscription = await registration.pushManager.getSubscription();
+            if (subscription && Notification.permission === 'granted') {
+                pushButtonLabel.textContent = 'Turn off background alerts';
+                setPushStatus('Background alerts are on for this device.');
+            } else {
+                pushButtonLabel.textContent = 'Enable background alerts';
+                setPushStatus(Notification.permission === 'denied' ?
+                    'Allow notifications in your device or browser settings to turn alerts on.' :
+                    'Turn this on to get CURYENT alerts while the installed app is closed.');
+            }
+
+            pushButton.disabled = Notification.permission === 'denied' && !subscription;
+            pushButton.addEventListener('click', async function () {
+                pushButton.disabled = true;
+                try {
+                    var activeSubscription = subscription;
+                    if (activeSubscription) {
+                        var removeResponse = await fetch('/api/notifications/push-subscription', {
+                            method: 'DELETE',
+                            credentials: 'same-origin',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ endpoint: activeSubscription.endpoint })
+                        });
+                        if (!removeResponse.ok) throw new Error('Could not remove push subscription');
+                        await activeSubscription.unsubscribe();
+                        subscription = null;
+                        pushButtonLabel.textContent = 'Enable background alerts';
+                        setPushStatus('Background alerts are off for this device.');
+                        return;
+                    }
+
+                    var permission = Notification.permission;
+                    if (permission !== 'granted') permission = await Notification.requestPermission();
+                    if (permission !== 'granted') {
+                        setPushStatus('Notifications were not allowed. You can enable them in device or browser settings.');
+                        return;
+                    }
+
+                    activeSubscription = await registration.pushManager.getSubscription();
+                    if (!activeSubscription) {
+                        activeSubscription = await registration.pushManager.subscribe({
+                            userVisibleOnly: true,
+                            applicationServerKey: base64UrlToUint8Array(config.public_key)
+                        });
+                    }
+                    var saveResponse = await fetch('/api/notifications/push-subscription', {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ subscription: activeSubscription.toJSON() })
+                    });
+                    if (!saveResponse.ok) {
+                        await activeSubscription.unsubscribe();
+                        throw new Error('Could not save push subscription');
+                    }
+                    subscription = activeSubscription;
+                    pushButtonLabel.textContent = 'Turn off background alerts';
+                    setPushStatus('Background alerts are on for this device.');
+                } catch (error) {
+                    setPushStatus('Could not update background alerts. Please try again.');
+                } finally {
+                    pushButton.disabled = Notification.permission === 'denied' &&
+                        !subscription;
+                }
+            });
+
+            var signoutForm = document.getElementById('signout-form');
+            if (signoutForm) {
+                signoutForm.addEventListener('submit', function (event) {
+                    event.preventDefault();
+                    (async function () {
+                        try {
+                            var signoutSubscription = await registration.pushManager.getSubscription();
+                            if (signoutSubscription) {
+                                await fetch('/api/notifications/push-subscription', {
+                                    method: 'DELETE',
+                                    credentials: 'same-origin',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ endpoint: signoutSubscription.endpoint })
+                                });
+                                await signoutSubscription.unsubscribe();
+                            }
+                        } catch (error) {
+                            // Continue signing out even if push cleanup is unavailable.
+                        }
+                        signoutForm.submit();
+                    })();
+                });
+            }
+        } catch (error) {
+            pushButton.disabled = true;
+            setPushStatus('Could not check background notification settings.');
+        }
+    }
+
     function registerServiceWorker() {
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('/service-worker.js').catch(function (error) {
-                console.error('CURYENT service worker registration failed:', error);
-            });
+            navigator.serviceWorker.register('/service-worker.js')
+                .then(configurePushNotifications)
+                .catch(function (error) {
+                    console.error('CURYENT service worker registration failed:', error);
+                    if (pushButton && isStandalone) {
+                        pushButton.hidden = false;
+                        pushButton.disabled = true;
+                        setPushStatus('Could not prepare background notifications on this device.');
+                    }
+                });
+        } else if (pushButton && isStandalone) {
+            pushButton.hidden = false;
+            pushButton.disabled = true;
+            setPushStatus('This browser does not support background notifications.');
         }
     }
 

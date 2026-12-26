@@ -1,4 +1,4 @@
-var CACHE_NAME = 'curyent-static-v3';
+var CACHE_NAME = 'curyent-static-v4';
 var STATIC_ASSETS = [
     '/static/manifest.json',
     '/static/css/pwa.css',
@@ -51,6 +51,48 @@ self.addEventListener('fetch', function (event) {
                 }
                 return networkResponse;
             });
+        })
+    );
+});
+
+self.addEventListener('push', function (event) {
+    var notification = {};
+    try {
+        notification = event.data ? event.data.json() : {};
+    } catch (error) {
+        notification = { body: event.data ? event.data.text() : '' };
+    }
+
+    var title = notification.title || 'CURYENT notification';
+    var options = {
+        body: notification.body || 'You have a new update.',
+        icon: '/static/icons/curyent-192.png',
+        badge: '/static/icons/curyent-192.png',
+        tag: 'curyent-notification-' + (notification.id || Date.now()),
+        data: { url: notification.url || '/notifications' }
+    };
+
+    event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', function (event) {
+    event.notification.close();
+    var targetUrl = new URL(event.notification.data && event.notification.data.url || '/notifications', self.location.origin);
+    if (targetUrl.origin !== self.location.origin) {
+        targetUrl = new URL('/notifications', self.location.origin);
+    }
+
+    event.waitUntil(
+        self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (windowClients) {
+            for (var index = 0; index < windowClients.length; index += 1) {
+                var client = windowClients[index];
+                if (new URL(client.url).origin === self.location.origin) {
+                    return client.navigate(targetUrl.href).then(function (focusedClient) {
+                        return focusedClient.focus();
+                    });
+                }
+            }
+            return self.clients.openWindow(targetUrl.href);
         })
     );
 });

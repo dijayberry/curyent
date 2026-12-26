@@ -1,6 +1,8 @@
 import sqlite3
 import os
+import json
 from datetime import datetime, timedelta
+from urllib.parse import urlparse
 from flask import Blueprint, jsonify, request, session
 
 # Notifications database file path (centralized in base folder)
@@ -71,6 +73,21 @@ def init_db():
     # Index for fast user queries
     cursor.execute('''
         CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, is_read, created_at)
+    ''')
+
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS push_subscriptions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            endpoint TEXT NOT NULL UNIQUE,
+            p256dh TEXT NOT NULL,
+            auth TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    ''')
+    cursor.execute('''
+        CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id)
     ''')
 
     conn.commit()
@@ -210,7 +227,150 @@ def create_notification(user_id, title, message, notification_type='system',
     conn.commit()
     notif_id = cursor.lastrowid
     conn.close()
+
+    try:
+        send_web_push_notification(user_id, {
+            'id': notif_id,
+            'title': title,
+            'body': message,
+            'url': action_url or '/notifications',
+        })
+    except Exception:
+        # A push delivery failure must not block creation of the in-app notification.
+        pass
+
     return notif_id
+
+
+PUSH_ENDPOINT_SUFFIXES = (
+    'fcm.googleapis.com',
+    'android.googleapis.com',
+    'push.services.mozilla.com',
+    'push.apple.com',
+    'notify.windows.com',
+)
+
+
+def is_valid_push_endpoint(endpoint):
+    """Accept HTTPS endpoints from common browser push services only."""
+    if not isinstance(endpoint, str) or len(endpoint) > 2048:
+        return False
+    try:
+        parsed = urlparse(endpoint)
+        hostname = (parsed.hostname or '').lower().rstrip('.')
+        port = parsed.port
+    except ValueError:
+        return False
+
+    return (
+        parsed.scheme == 'https'
+        and not parsed.username
+        and not parsed.password
+        and port in (None, 443)
+        and any(hostname == suffix or hostname.endswith('.' + suffix)
+                for suffix in PUSH_ENDPOINT_SUFFIXES)
+    )
+
+
+def is_web_push_configured():
+    return bool(
+        os.environ.get('WEBPUSH_VAPID_PUBLIC_KEY', '').strip()
+        and os.environ.get('WEBPUSH_VAPID_PRIVATE_KEY', '').strip()
+    )
+
+
+def save_push_subscription(user_id, subscription):
+    """Store or transfer a browser push subscription to the signed-in user."""
+    if not isinstance(subscription, dict):
+        return False
+    endpoint = subscription.get('endpoint')
+    keys = subscription.get('keys')
+    if not is_valid_push_endpoint(endpoint) or not isinstance(keys, dict):
+        return False
+    p256dh = keys.get('p256dh')
+    auth = keys.get('auth')
+    if not all(isinstance(value, str) and 0 < len(value) <= 1024 for value in (p256dh, auth)):
+        return False
+
+    conn = get_db()
+    conn.execute('''
+        INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(endpoint) DO UPDATE SET
+            user_id = excluded.user_id,
+            p256dh = excluded.p256dh,
+            auth = excluded.auth,
+            updated_at = CURRENT_TIMESTAMP
+    ''', (user_id, endpoint, p256dh, auth))
+    conn.commit()
+    conn.close()
+    return True
+
+
+def delete_push_subscription(user_id, endpoint):
+    """Remove a subscription only when it belongs to the signed-in user."""
+    if not is_valid_push_endpoint(endpoint):
+        return False
+    conn = get_db()
+    conn.execute('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?', (user_id, endpoint))
+    conn.commit()
+    conn.close()
+    return True
+
+
+def send_web_push_notification(user_id, notification):
+    """Send background push alerts to the user's opted-in devices, if configured."""
+    public_key = os.environ.get('WEBPUSH_VAPID_PUBLIC_KEY', '').strip()
+    private_key = os.environ.get('WEBPUSH_VAPID_PRIVATE_KEY', '').strip()
+    if not public_key or not private_key:
+        return
+
+    try:
+        from pywebpush import WebPushException, webpush
+    except ImportError:
+        return
+
+    vapid_private_key = private_key
+    if '-----BEGIN' not in private_key and not os.path.isfile(private_key):
+        try:
+            from py_vapid import Vapid
+            vapid_private_key = Vapid.from_raw(private_key.encode('ascii'))
+        except (ImportError, UnicodeEncodeError, ValueError):
+            return
+
+    conn = get_db()
+    subscriptions = conn.execute(
+        'SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?',
+        (user_id,),
+    ).fetchall()
+    conn.close()
+
+    subject = os.environ.get('WEBPUSH_VAPID_SUBJECT', 'mailto:dijayberry@curyent.com').strip()
+    payload = json.dumps(notification, ensure_ascii=False)
+    for subscription in subscriptions:
+        subscription_info = {
+            'endpoint': subscription['endpoint'],
+            'keys': {'p256dh': subscription['p256dh'], 'auth': subscription['auth']},
+        }
+        try:
+            webpush(
+                subscription_info=subscription_info,
+                data=payload,
+                vapid_private_key=vapid_private_key,
+                vapid_claims={'sub': subject},
+                ttl=86400,
+                timeout=5,
+            )
+        except WebPushException as error:
+            response = getattr(error, 'response', None)
+            if getattr(response, 'status_code', None) in (404, 410):
+                conn = get_db()
+                conn.execute('DELETE FROM push_subscriptions WHERE endpoint = ?', (subscription['endpoint'],))
+                conn.commit()
+                conn.close()
+        except Exception:
+            # Keep notification creation reliable even if a push service is unavailable.
+            pass
 
 
 def delete_notification(user_id, notification_id):
@@ -319,6 +479,59 @@ def api_get_unread_count():
 
     count = get_unread_count(user_id)
     return jsonify({'success': True, 'unread_count': count})
+
+
+@noti_api_bp.route('/api/notifications/latest-unread', methods=['GET'])
+def api_get_latest_unread():
+    """Return the latest unread item so an open website can show an in-page alert."""
+    user_id = session.get('user_id')
+    if not user_id:
+        return jsonify({'success': False, 'message': 'Please log in'}), 401
+
+    conn = get_db()
+    notification = conn.execute('''
+        SELECT id, title, message, action_url, created_at
+        FROM notifications
+        WHERE user_id = ? AND is_read = 0
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1
+    ''', (user_id,)).fetchone()
+    conn.close()
+    return jsonify({'success': True, 'notification': dict(notification) if notification else None})
+
+
+@noti_api_bp.route('/api/notifications/push-config', methods=['GET'])
+def api_get_push_config():
+    """Expose only the public VAPID key needed by the browser to subscribe."""
+    public_key = os.environ.get('WEBPUSH_VAPID_PUBLIC_KEY', '').strip()
+    private_key = os.environ.get('WEBPUSH_VAPID_PRIVATE_KEY', '').strip()
+    return jsonify({
+        'success': True,
+        'enabled': bool(public_key and private_key),
+        'public_key': public_key if public_key and private_key else None,
+    })
+
+
+@noti_api_bp.route('/api/notifications/push-subscription', methods=['POST', 'DELETE'])
+def api_push_subscription():
+    """Save or remove the current user's browser push subscription."""
+    user_id = session.get('user_id')
+    if not user_id:
+        return jsonify({'success': False, 'message': 'Please log in'}), 401
+
+    if request.method == 'DELETE':
+        data = request.get_json(silent=True) or {}
+        endpoint = data.get('endpoint')
+        if not delete_push_subscription(user_id, endpoint):
+            return jsonify({'success': False, 'message': 'Invalid subscription endpoint'}), 400
+        return jsonify({'success': True})
+
+    if not is_web_push_configured():
+        return jsonify({'success': False, 'message': 'Background notifications are not configured'}), 503
+    data = request.get_json(silent=True) or {}
+    if not save_push_subscription(user_id, data.get('subscription')):
+        return jsonify({'success': False, 'message': 'Invalid push subscription'}), 400
+    return jsonify({'success': True})
 
 
 @noti_api_bp.route('/api/notifications/<int:notif_id>/read', methods=['POST'])

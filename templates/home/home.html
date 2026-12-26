@@ -508,6 +508,7 @@
     <script>
         // Pass logged-in state to JS
         window.__homeLoggedIn = {{ 'true' if logged_in else 'false' }};
+        window.__homeUserId = {{ user_id|default(none)|tojson }};
     </script>
     <script src="/static/js/home.js"></script>
     <script>

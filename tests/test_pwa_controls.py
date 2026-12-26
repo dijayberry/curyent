@@ -11,6 +11,8 @@ class PwaControlTests(unittest.TestCase):
 
         self.assertIn('id="uninstall-app"', template)
         self.assertIn('Uninstall CURYENT', template)
+        self.assertIn('id="push-notifications-toggle"', template)
+        self.assertIn('id="push-notifications-status"', template)
         self.assertIn('id="uninstall-dialog"', template)
         self.assertIn('id="uninstall-instructions"', template)
         self.assertIn('/static/js/pwa.js', template)
@@ -22,6 +24,8 @@ class PwaControlTests(unittest.TestCase):
         self.assertIn('installButton.hidden = isStandalone || wasInstalledThisSession()', script)
         self.assertIn("window.addEventListener('appinstalled', setInstalledState)", script)
         self.assertIn('uninstallButton.hidden = !(isStandalone || wasInstalledThisSession())', script)
+        self.assertIn("if (!pushButton || !isStandalone) return", script)
+        self.assertIn("Notification.requestPermission()", script)
 
 
 if __name__ == '__main__':

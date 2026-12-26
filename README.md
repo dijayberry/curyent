@@ -163,6 +163,15 @@ The following environment variables can be configured:
 | `SECRET_KEY` | Unique random Flask signing key; configure it outside source control | Required |
 | `WEBAUTHN_RP_ID` | Passkey relying-party domain (`curyent.com` in production; `localhost` for local testing) | Required for passkeys |
 | `WEBAUTHN_ORIGIN` | Exact browser origin (`https://www.curyent.com` in production) | Required for passkeys |
+| `WEBPUSH_VAPID_PUBLIC_KEY` | Public VAPID key used by installed apps to subscribe | Required for background push |
+| `WEBPUSH_VAPID_PRIVATE_KEY` | Private VAPID key; keep secret and out of Git | Required for background push |
+| `WEBPUSH_VAPID_SUBJECT` | Contact URI for the push service (for example `mailto:dijayberry@curyent.com`) | Optional |
+
+## Browser and Installed-App Notifications
+
+Notifications continue to be saved in CURYENT's notification center. When the website is open, the home page shows a small in-page alert for new unread notifications. To receive system notifications while the installed app is closed, configure Web Push and opt in on that device from **Profile → Enable background alerts**. The browser will ask for notification permission; users can turn alerts off from the same control. Browsers only allow this where Web Push is supported, and iPhone/iPad users must install the site to the Home Screen first.
+
+Generate a VAPID key pair once with Node.js installed, for example by running `npx --yes web-push generate-vapid-keys`. Set the resulting public and private keys as `WEBPUSH_VAPID_PUBLIC_KEY` and `WEBPUSH_VAPID_PRIVATE_KEY` in the hosting environment (or private WSGI configuration before the app import), and set `WEBPUSH_VAPID_SUBJECT` to a contact email. Keep the keys stable: changing them means each device must subscribe again. Install the updated Python requirements and reload the app after configuring these values. Without VAPID configuration, in-app notifications still work, but background push is unavailable.
 
 ## Deployment to PythonAnywhere (Free, No Credit Card)
 

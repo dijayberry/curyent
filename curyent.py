@@ -87,7 +87,7 @@ def home():
     except Exception:
         pass
 
-    return render_template('home/home.html', logged_in=user_id is not None, username=username, location=location, profile_image=profile_image, title=title, ui=ui_config)
+    return render_template('home/home.html', logged_in=user_id is not None, user_id=user_id, username=username, location=location, profile_image=profile_image, title=title, ui=ui_config)
 
 
 
