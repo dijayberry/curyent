@@ -362,71 +362,71 @@ def can_book(booker_id, booked_id, booked_role):
 
 def get_bookable_profiles(exclude_user_id=None, exclude_role=None):
     """
-    Get all bookable profiles from probase.db.
+    Get all bookable profiles from curyent.db.
     Returns a list of profiles with user info and daily rates.
     If exclude_user_id is provided, that user will not appear in the list.
     If exclude_role is provided, that role will not appear in the list (used when a provider cannot book their own role).
     """
     profiles = []
-    probase_conn = profile_module.get_probase_db()
-    probase_cursor = probase_conn.cursor()
+    main_conn = main_db.get_db()
+    main_cursor = main_conn.cursor()
 
     # DJs — exclude if the booker is a DJ
     if exclude_role != 'dj':
-        probase_cursor.execute('''
+        main_cursor.execute('''
             SELECT u.id, u.username, u.role, u.phone, u.location, u.profile_image, de.total_per_event as daily_rate, 'dj_equipment' as profile_table
             FROM users u
             JOIN dj_equipment de ON u.id = de.user_id
             WHERE u.role = 'dj' AND u.id != ?
         ''', (exclude_user_id,))
-        for row in probase_cursor.fetchall():
+        for row in main_cursor.fetchall():
             profiles.append(dict(row))
 
     # Venues — exclude if the booker is a venue
     if exclude_role not in ('venue', 'event'):
-        probase_cursor.execute('''
-            SELECT u.id, u.username, u.role, u.phone, u.location, u.profile_image, ev.daily_rate, 'venue_profiles' as profile_table
+        main_cursor.execute('''
+            SELECT u.id, u.username, u.role, u.phone, u.location, u.profile_image, ev.daily_rate, 'event_venues' as profile_table
             FROM users u
-            JOIN venue_profiles ev ON u.id = ev.user_id
+            JOIN event_venues ev ON u.id = ev.user_id
             WHERE u.role IN ('venue', 'event') AND u.id != ?
         ''', (exclude_user_id,))
-        for row in probase_cursor.fetchall():
+        for row in main_cursor.fetchall():
             profiles.append(dict(row))
 
     # Photographers — exclude if the booker is a photographer
     if exclude_role != 'photographer':
-        probase_cursor.execute('''
+        main_cursor.execute('''
             SELECT u.id, u.username, u.role, u.phone, u.location, u.profile_image, p.daily_rate, 'photographer_profiles' as profile_table
             FROM users u
             JOIN photographer_profiles p ON u.id = p.user_id
             WHERE u.role = 'photographer' AND u.id != ?
         ''', (exclude_user_id,))
-        for row in probase_cursor.fetchall():
+        for row in main_cursor.fetchall():
             profiles.append(dict(row))
 
     # Tents — exclude if the booker is a tent
     if exclude_role not in ('tent', 'tents'):
-        probase_cursor.execute('''
-            SELECT u.id, u.username, u.role, u.phone, u.location, u.profile_image, t.daily_rate, 'tent_profiles' as profile_table
+        main_cursor.execute('''
+            SELECT u.id, u.username, u.role, u.phone, u.location, u.profile_image, t.daily_rate, 'tent_inventory' as profile_table
             FROM users u
-            JOIN tent_profiles t ON u.id = t.user_id
+            JOIN tent_inventory t ON u.id = t.user_id
             WHERE u.role IN ('tent', 'tents') AND u.id != ?
         ''', (exclude_user_id,))
-        for row in probase_cursor.fetchall():
+        for row in main_cursor.fetchall():
             profiles.append(dict(row))
 
     # Caterers — exclude if the booker is a caterer
     if exclude_role != 'caterer':
-        probase_cursor.execute('''
+        main_cursor.execute('''
             SELECT u.id, u.username, u.role, u.phone, u.location, u.profile_image, c.daily_rate, 'caterer_profiles' as profile_table
             FROM users u
             JOIN caterer_profiles c ON u.id = c.user_id
             WHERE u.role = 'caterer' AND u.id != ?
         ''', (exclude_user_id,))
-        for row in probase_cursor.fetchall():
+        for row in main_cursor.fetchall():
             profiles.append(dict(row))
 
-    probase_conn.close()
+    main_conn.close()
     return profiles
 
 
@@ -505,24 +505,26 @@ def booking_page():
             user_dict = dict(user)
             role = user_dict['role']
             main_conn.close()
-            # Map role to the corresponding profile table and rate column (in probase.db)
+            # Map role to the corresponding profile table and rate column (in curyent.db)
             role_tables = {
                 'dj': ('dj_equipment', 'total_per_event'),
-                'venue': ('venue_profiles', 'daily_rate'),
+                'venue': ('event_venues', 'daily_rate'),
+                'event': ('event_venues', 'daily_rate'),
                 'photographer': ('photographer_profiles', 'daily_rate'),
-                'tent': ('tent_profiles', 'daily_rate'),
+                'tent': ('tent_inventory', 'daily_rate'),
+                'tents': ('tent_inventory', 'daily_rate'),
                 'caterer': ('caterer_profiles', 'daily_rate'),
             }
             if role in role_tables:
                 table, rate_col = role_tables[role]
-                probase_conn = profile_module.get_probase_db()
-                probase_cursor = probase_conn.cursor()
-                probase_cursor.execute(f'SELECT {rate_col} as daily_rate FROM {table} WHERE user_id = ?', (provider_id,))
-                rate_row = probase_cursor.fetchone()
+                main_conn = main_db.get_db()
+                main_cursor = main_conn.cursor()
+                main_cursor.execute(f'SELECT {rate_col} as daily_rate FROM {table} WHERE user_id = ?', (provider_id,))
+                rate_row = main_cursor.fetchone()
                 if rate_row:
                     user_dict['daily_rate'] = rate_row['daily_rate']
                     provider = user_dict
-                probase_conn.close()
+                main_conn.close()
 
     return render_template('book/booking.html',
                            profiles=profiles,
