@@ -2,6 +2,8 @@
    LOGIN REDIRECT TIMER (20 seconds)
 ========================= */
 
+var BOOKING_PLATFORM_FEE_RATE = 0.18;
+
 // isLoggedIn is set by server-side template in booking.html
 
 var loginRedirectTimer = null;
@@ -136,11 +138,12 @@ document.addEventListener('DOMContentLoaded', function () {
         document.addEventListener(event, resetLoginRedirectTimer);
     });
 
-    ['event-start-date', 'event-end-date'].forEach(function (id) {
+    ['event-start-date', 'event-end-date', 'start-time', 'end-time'].forEach(function (id) {
         document.getElementById(id).addEventListener('change', updateSingleBookingQuote);
     });
-    ['multi-event-start-date', 'multi-event-end-date'].forEach(function (id) {
+    ['multi-event-start-date', 'multi-event-end-date', 'multi-start-time', 'multi-end-time'].forEach(function (id) {
         document.getElementById(id).addEventListener('change', updateMultiBookingPricing);
+        document.getElementById(id).addEventListener('change', updateMultiSelection);
     });
 });
 
@@ -274,16 +277,22 @@ function addCelebrationType() {
 
 var currentBookingDiscountState = { is_provider: false, is_fifth_booking: false };
 
-function countEventDays(startDate, endDate) {
+function countEventDays(startDate, endDate, startTime, endTime) {
     if (!startDate) return 1;
-    var start = Date.parse(startDate + 'T00:00:00Z');
-    var end = Date.parse((endDate || startDate) + 'T00:00:00Z');
-    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
-    return Math.floor((end - start) / 86400000) + 1;
+    if (startTime && endTime) {
+        var start = Date.parse(startDate + 'T' + startTime + ':00Z');
+        var end = Date.parse((endDate || startDate) + 'T' + endTime + ':00Z');
+        if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
+        return Math.ceil((end - start) / 86400000);
+    }
+    var startDateValue = Date.parse(startDate + 'T00:00:00Z');
+    var endDateValue = Date.parse((endDate || startDate) + 'T00:00:00Z');
+    if (!Number.isFinite(startDateValue) || !Number.isFinite(endDateValue) || endDateValue < startDateValue) return null;
+    return Math.floor((endDateValue - startDateValue) / 86400000) + 1;
 }
 
 function getServiceBillableDays(role, eventDays) {
-    return role === 'dj' ? 1 : eventDays;
+    return role === 'dj' || role === 'tent' || role === 'tents' ? 1 : eventDays;
 }
 
 function updateSingleBookingQuote() {
@@ -291,12 +300,16 @@ function updateSingleBookingQuote() {
     var rate = parseFloat(document.getElementById('modal-daily-rate').value);
     var startDate = document.getElementById('event-start-date').value;
     var endDate = document.getElementById('event-end-date').value;
-    var eventDays = countEventDays(startDate, endDate);
+    var eventDays = countEventDays(
+        startDate, endDate,
+        document.getElementById('start-time').value,
+        document.getElementById('end-time').value
+    );
     var label = document.getElementById('modal-price-label');
     var totalDisplay = document.getElementById('modal-total-display');
 
     if (eventDays === null) {
-        label.textContent = 'Invalid event date range';
+        label.textContent = 'Invalid event date or time range';
         totalDisplay.textContent = '—';
         document.getElementById('modal-provider-discount').style.display = 'none';
         document.getElementById('modal-fifth-loyalty').style.display = 'none';
@@ -305,9 +318,10 @@ function updateSingleBookingQuote() {
     }
 
     var billableDays = getServiceBillableDays(role, eventDays);
-    var originalTotal = Math.round(rate * 1.8 * billableDays);
-    label.textContent = role === 'dj' ? 'Total price per event' :
-        'Total price for ' + eventDays + (eventDays === 1 ? ' event day' : ' event days');
+    var originalTotal = Math.round(rate * (1 + BOOKING_PLATFORM_FEE_RATE) * billableDays);
+    label.textContent = role === 'tent' || role === 'tents' ? 'Tent package total (all available tents)' :
+        role === 'dj' ? 'Total price per event' :
+            'Total price for ' + eventDays + (eventDays === 1 ? ' 24-hour period' : ' 24-hour periods');
     totalDisplay.textContent = 'KES ' + Math.round(originalTotal);
     document.getElementById('modal-provider-discount').style.display = 'none';
     document.getElementById('modal-fifth-loyalty').style.display = 'none';
@@ -412,10 +426,6 @@ function submitBooking(event) {
         return;
     }
 
-    if (endTime <= startTime) {
-        showToast('End time must be after start time', 'error');
-        return;
-    }
 
     // Validate attendees
     if (!attendeesCount || parseInt(attendeesCount) <= 0) {
@@ -431,6 +441,10 @@ function submitBooking(event) {
     // Validate end date is after start date
     if (eventEndDate && eventEndDate < eventStartDate) {
         showToast('Event end date must be after start date', 'error');
+        return;
+    }
+    if (countEventDays(eventStartDate, eventEndDate, startTime, endTime) === null) {
+        showToast('Event end date and time must be after the start date and time', 'error');
         return;
     }
 
@@ -927,10 +941,17 @@ function updateMultiSelection() {
         var finalTotal = 0;
         var eventDays = countEventDays(
             document.getElementById('multi-event-start-date').value,
-            document.getElementById('multi-event-end-date').value
-        ) || 1;
+            document.getElementById('multi-event-end-date').value,
+            document.getElementById('multi-start-time').value,
+            document.getElementById('multi-end-time').value
+        );
+        if (eventDays === null) {
+            totalEl.textContent = '—';
+            saveEl.textContent = '—';
+            return;
+        }
         multiSelectedProviders.forEach(function (p) {
-            var price = Math.round(p.daily_rate * 1.8 * getServiceBillableDays(p.booked_role, eventDays));
+            var price = Math.round(p.daily_rate * (1 + BOOKING_PLATFORM_FEE_RATE) * getServiceBillableDays(p.booked_role, eventDays));
             var providerDiscount = Math.round(price * 0.1);
             originalTotal += price;
             discount += providerDiscount;
@@ -943,7 +964,7 @@ function updateMultiSelection() {
             discountBadge.innerHTML = '<i class="fas fa-tag"></i> 10% + 5% bonus on 5th!';
             // Calculate the 5th provider's extra discount
             var fifthProvider = multiSelectedProviders[4];
-            var fifthOriginal = Math.round(fifthProvider.daily_rate * 1.8 * getServiceBillableDays(fifthProvider.booked_role, eventDays));
+            var fifthOriginal = Math.round(fifthProvider.daily_rate * (1 + BOOKING_PLATFORM_FEE_RATE) * getServiceBillableDays(fifthProvider.booked_role, eventDays));
             var fifthAfter10Percent = fifthOriginal - Math.round(fifthOriginal * 0.1);
             var fifthBonus = Math.round(fifthAfter10Percent * 0.05);
             discount += fifthBonus;
@@ -970,7 +991,11 @@ function clearMultiSelection() {
 function updateMultiBookingPricing() {
     var startDate = document.getElementById('multi-event-start-date').value;
     var endDate = document.getElementById('multi-event-end-date').value;
-    var eventDays = countEventDays(startDate, endDate);
+    var eventDays = countEventDays(
+        startDate, endDate,
+        document.getElementById('multi-start-time').value,
+        document.getElementById('multi-end-time').value
+    );
     if (eventDays === null) {
         document.getElementById('multi-original-total').textContent = 'Check event dates';
         document.getElementById('multi-final-total').textContent = '—';
@@ -987,11 +1012,11 @@ function updateMultiBookingPricing() {
         var role = item.dataset.role;
         var rate = parseFloat(item.dataset.rate);
         var billableDays = getServiceBillableDays(role, eventDays);
-        var price = Math.round(rate * 1.8 * billableDays);
+        var price = Math.round(rate * (1 + BOOKING_PLATFORM_FEE_RATE) * billableDays);
         originalTotal += price;
         prices.push(price);
-        var priceLabel = role === 'dj' ? ' per event' :
-            (billableDays === 1 ? ' for 1 day' : ' for ' + billableDays + ' days');
+        var priceLabel = role === 'dj' || role === 'tent' || role === 'tents' ? ' per event' :
+            (billableDays === 1 ? ' for 1 24-hour period' : ' for ' + billableDays + ' 24-hour periods');
         item.querySelector('.multi-item-price').textContent = 'KES ' + Math.round(price) + priceLabel;
     });
 
@@ -1020,8 +1045,8 @@ function updateMultiBookingPricing() {
     if (barSave) barSave.textContent = Math.round(totalDiscount);
     var periodLabel = document.getElementById('multi-bar-period');
     if (periodLabel) {
-        periodLabel.textContent = eventDays === 1 ? 'one event day for daily-rate services' :
-            eventDays + ' event days for daily-rate services';
+        periodLabel.textContent = eventDays === 1 ? 'one 24-hour period for daily-rate services' :
+            eventDays + ' 24-hour periods for daily-rate services';
     }
 }
 
@@ -1146,10 +1171,6 @@ function submitMultiBooking(event) {
         showToast('Please select start and end times', 'error');
         return;
     }
-    if (endTime <= startTime) {
-        showToast('End time must be after start time', 'error');
-        return;
-    }
     if (!attendeesCount || parseInt(attendeesCount) <= 0) {
         showToast('Please enter the number of attendees', 'error');
         return;
@@ -1158,8 +1179,8 @@ function submitMultiBooking(event) {
         showToast('Event end date must be after start date', 'error');
         return;
     }
-    if (countEventDays(eventStartDate, eventEndDate) === null) {
-        showToast('Please enter a valid event date range', 'error');
+    if (countEventDays(eventStartDate, eventEndDate, startTime, endTime) === null) {
+        showToast('Event end date and time must be after the start date and time', 'error');
         return;
     }
 

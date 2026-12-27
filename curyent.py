@@ -205,10 +205,19 @@ def api_users_by_role():
         user_id = row['id']
         price = None
         try:
-            main_cursor.execute(f'SELECT {price_column} FROM {table_name} WHERE user_id = ?', (user_id,))
+            if role in ('tent', 'tents'):
+                main_cursor.execute(
+                    'SELECT daily_rate, total_tents FROM tent_inventory WHERE user_id = ?', (user_id,)
+                )
+            else:
+                main_cursor.execute(f'SELECT {price_column} FROM {table_name} WHERE user_id = ?', (user_id,))
             price_row = main_cursor.fetchone()
             if price_row:
-                price = price_row[0]
+                if role in ('tent', 'tents'):
+                    if price_row[0] and price_row[1] and price_row[1] > 0:
+                        price = price_row[0] * price_row[1]
+                else:
+                    price = price_row[0]
         except Exception:
             pass
 

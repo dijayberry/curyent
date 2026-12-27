@@ -58,7 +58,7 @@
                 <span class="multi-bar-total">
                     Total: KES <span id="multi-bar-total">0</span> <small>(Save KES <span id="multi-bar-save">0</span>)</small>
                 </span>
-                <small id="multi-bar-period">Estimate uses one event day for daily-rate services.</small>
+                <small id="multi-bar-period">Estimate uses one 24-hour period for daily-rate services.</small>
                 <button class="multi-book-btn" onclick="openMultiBookingModal()">
                     <i class="fas fa-book"></i> Book All with Discount
                 </button>
@@ -132,8 +132,8 @@
                     <div class="profile-rate">
                         <div class="rate-breakdown">
                             <div class="rate-row you-pay">
-                                <span>{{ 'Price per event' if profile['role'] == 'dj' else 'Price per event day' }}</span>
-                                <span>KES {{ (profile['daily_rate'] * 1.8 + 0.5) | int }}</span>
+                                <span>{{ 'Tent package total (all available tents)' if profile['role'] in ['tent', 'tents'] else 'Price per event' if profile['role'] == 'dj' else 'Price per 24-hour period' }}</span>
+                                <span>KES {{ (profile['daily_rate'] * 1.18 + 0.5) | int }}</span>
                             </div>
                         </div>
                     </div>
@@ -579,7 +579,7 @@
 
                     <div class="rate-summary">
                         <div class="rate-row you-pay">
-                            <span id="modal-price-label">Total price (one event day)</span>
+                            <span id="modal-price-label">Total price (one 24-hour period)</span>
                             <span id="modal-total-display">KES 0</span>
                         </div>
                         <div class="rate-row provider-discount-row" id="modal-provider-discount" style="display: none;">
@@ -622,7 +622,7 @@
                     <span id="multi-discount-banner-text"><strong>10% Discount</strong> applied for booking multiple roles!</span>
                 </div>
                 <div class="multi-selected-list" id="multi-selected-list"></div>
-                <p class="multi-pricing-hint">Daily services are charged for each event day, including both the start and end dates; DJs charge per event.</p>
+                <p class="multi-pricing-hint">Daily services are charged for each started 24-hour period; DJs and tent packages are charged per event.</p>
                 <div class="multi-price-summary">
                     <div class="multi-price-row">
                         <span>Original Total</span>

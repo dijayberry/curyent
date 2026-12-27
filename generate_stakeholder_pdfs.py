@@ -652,8 +652,8 @@ def bank_pages():
     y += 36
     y = draw_section_title(draw, y, "Pricing logic visible in source", "Not evidence of realized income")
     draw.rounded_rectangle((MARGIN, y, PAGE_W - MARGIN, y + 180), radius=18, fill=PALE_GOLD, outline=(238, 221, 175), width=2)
-    draw.text((MARGIN + 24, y + 20), "Base booking total in code: 1.8 × provider rate", font=FONT_BOLD, fill=BLUE)
-    draw.text((MARGIN + 24, y + 62), "Platform charge recorded: 0.8 × provider rate", font=FONT_SMALL, fill=INK)
+    draw.text((MARGIN + 24, y + 20), "Base booking total in code: 1.18 × provider rate", font=FONT_BOLD, fill=BLUE)
+    draw.text((MARGIN + 24, y + 62), "Platform fee: 0.18 × provider rate", font=FONT_SMALL, fill=INK)
     draw_paragraph(
         draw,
         MARGIN + 24,

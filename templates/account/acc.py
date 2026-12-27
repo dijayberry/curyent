@@ -595,9 +595,15 @@ def tents():
         phone = request.form.get('phone', '').strip()
         location = request.form.get('location', '').strip()
         national_id = request.form.get('national_id', '').strip()
-        daily_rate = parse_registration_rate(request.form.get('daily_rate'))
-        if daily_rate is None:
-            return jsonify({'success': False, 'message': 'Enter a valid daily rate greater than zero.'}), 400
+        tent_amount = parse_registration_rate(request.form.get('tent_amount'))
+        if tent_amount is None:
+            return jsonify({'success': False, 'message': 'Enter a valid tent amount greater than zero.'}), 400
+        try:
+            total_tents = int(request.form.get('total_tents', '').strip())
+        except (TypeError, ValueError):
+            total_tents = 0
+        if total_tents < 1:
+            return jsonify({'success': False, 'message': 'Enter at least one available tent.'}), 400
         
         # Normalize phone number to +2547xxxxxxxx format
         normalized_phone, phone_msg = normalize_phone(phone)
@@ -642,9 +648,9 @@ def tents():
             INSERT INTO tent_inventory (user_id, business_name, tent_types, tent_sizes, total_tents, additional_equipment, delivery, delivery_areas, tent_description, daily_rate, national_id)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', (user_id, request.form.get('business_name', ''), tent_types_str,
-              request.form.get('tent_sizes', ''), int(request.form.get('total_tents', 0)),
+              request.form.get('tent_sizes', ''), total_tents,
               equipment_str, request.form.get('delivery', ''), request.form.get('delivery_areas', ''),
-              request.form.get('tent_description', ''), daily_rate, national_id))
+              request.form.get('tent_description', ''), tent_amount, national_id))
         conn.commit()
         conn.close()
 

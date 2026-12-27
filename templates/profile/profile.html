@@ -255,7 +255,7 @@
                                 </div>
                                 {% if profile and profile.role != 'client' %}
                                 <div class="form-group">
-                                    <label for="daily_rate"><i class="fas fa-money-bill-wave"></i> {% if profile.role == 'dj' %}Total per event{% else %}Daily Rate{% endif %}</label>
+                                    <label for="daily_rate"><i class="fas fa-money-bill-wave"></i> {% if profile.role == 'dj' %}Total per event{% elif profile.role in ['tent', 'tents'] %}Tent Amount per Tent{% else %}Amount Paid Daily{% endif %}</label>
                                     <input type="number" id="daily_rate" class="form-input" value="{{ profile.role_data.daily_rate if profile and profile.get('role_data') else '' }}" readonly>
                                 </div>
                                 {% endif %}
@@ -505,7 +505,7 @@
                                     <div class="order-detail-item">
                                         <span class="order-detail-icon"><i class="fas fa-money-bill-wave"></i></span>
                                         <div class="order-detail-content">
-                                            <span class="order-label">{% if order.booked_role == 'dj' %}Per Event{% else %}Daily Rate{% endif %}</span>
+                                            <span class="order-label">{% if order.booked_role == 'dj' %}Per Event{% elif order.booked_role in ['tent', 'tents'] %}Tent Package Payout{% else %}Amount Paid Daily{% endif %}</span>
                                             <span class="order-value">${{ '%.2f' | format(order.daily_rate) }}</span>
                                         </div>
                                     </div>
@@ -520,7 +520,7 @@
                                         <span class="order-detail-icon"><i class="fas fa-wallet"></i></span>
                                         <div class="order-detail-content">
                                             <span class="order-label">Your Earnings</span>
-                                            <span class="order-value earnings-highlight">${{ '%.2f' | format(order.daily_rate * 2) }}</span>
+                                            <span class="order-value earnings-highlight">${{ '%.2f' | format(order.payout_amount) }}</span>
                                         </div>
                                     </div>
                                 </div>

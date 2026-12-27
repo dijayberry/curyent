@@ -106,11 +106,11 @@
 ## Booking Price Rules
 
 - The server reads the provider's saved profile price when a booking is submitted; a price sent by the browser is not trusted.
-- DJ pricing is per event. Photographer, venue, tent-rental, and catering pricing is per event day; the start and end dates are both counted. If no end date is entered, the booking is one day. An end date before the start date is rejected.
-- Before discounts, the client charge is `provider rate × billable days × 1.8`. The provider's payout is based on `provider rate × billable days`; the remaining charge is the platform fee.
+- DJ and tent-package pricing is per event. A tent provider enters an amount per tent; the tent payout is that amount multiplied by the provider's registered tent inventory. Photographer, venue, and catering pricing uses elapsed 24-hour periods: exactly 24 hours is one billable day, and any time beyond a full 24-hour period is rounded up to another day. Start and end dates and times determine the duration; an omitted end date uses the start date. An end date/time that is not after the start date/time is rejected.
+- Before discounts, the client charge is the provider amount plus an 18% platform fee. For daily providers, the provider amount is `daily rate × billable 24-hour periods`, so the charge is `daily rate × billable 24-hour periods × 1.18`; the payout is `daily rate × billable 24-hour periods`. For tents, the payout is `tent amount × available tents` once per event and the charge adds the 18% fee. The platform fee is the remaining charge.
 - Because Daraja M-Pesa accepts whole KES amounts, the charge and payout are rounded to the nearest whole shilling (half up). The platform fee is the rounded charge minus the rounded provider payout.
 - Eligible single bookings receive either the existing 5% provider discount or 5% loyalty discount. Multi-bookings receive 10% per booking; the fifth booking also receives 5% off its already-discounted amount. Discounts are rounded to whole KES per booking.
-- Each new booking saves the provider's unit rate and billable-day count as a snapshot. Older bookings are migrated with one billable day and are not repriced.
+- Each new booking saves the provider amount used for that booking and the billable-day count as a snapshot. A tent booking snapshots the amount for the provider's full registered inventory; older bookings are migrated with one billable day and are not repriced.
 
 ## Tech Stack
 

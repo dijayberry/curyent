@@ -121,12 +121,12 @@
                         <div class="field-status" id="phone-status"></div>
                     </div>
 
-                    <!-- Daily Rate -->
+                    <!-- Amount per tent -->
                     <div class="form-group">
-                        <label for="daily-rate">
-                            <i class="fas fa-calendar-day"></i> Daily Rate (KES)
+                        <label for="tent-amount">
+                            <i class="fas fa-campground"></i> Amount per Tent (KES)
                         </label>
-                        <input type="number" id="daily-rate" name="daily_rate" placeholder="Daily rate" min="0.01" step="0.01" required>
+                        <input type="number" id="tent-amount" name="tent_amount" placeholder="Amount for one tent" min="0.01" step="0.01" required>
                     </div>
 
                     <!-- National ID No. -->
@@ -246,6 +246,11 @@
                         <i class="fas fa-sort-numeric-up"></i> Total Tents Available
                     </label>
                     <input type="number" id="total_tents" name="total_tents" placeholder="e.g. 15" min="1" required>
+                </div>
+
+                <div class="form-group full-width">
+                    <label>Total payout for all available tents</label>
+                    <output id="tent-payout-preview">Enter the amount per tent and available tent count</output>
                 </div>
 
                 <!-- Tent Photos -->
@@ -404,6 +409,7 @@
     <script>
         (function(){var m=document.getElementById('termsModal'),c=document.getElementById('termsModalClose'),a=document.getElementById('termsModalAccept'),t=document.getElementById('terms-link'),ft=document.getElementById('footer-terms-link'),fp=document.getElementById('footer-privacy-link');function o(e){e.preventDefault();m.classList.add('show')}function h(){m.classList.remove('show')}if(t)t.addEventListener('click',o);if(ft)ft.addEventListener('click',o);if(fp)fp.addEventListener('click',o);if(c)c.addEventListener('click',h);if(a)a.addEventListener('click',h);if(m)m.addEventListener('click',function(e){if(e.target===m)h()})})();
         (function(){var f=document.querySelector('.profile-form'),tc=document.getElementById('terms-agree'),te=document.getElementById('terms-error');if(f&&tc){f.addEventListener('submit',function(e){if(!tc.checked){e.preventDefault();if(te)te.classList.add('show')}});tc.addEventListener('change',function(){if(this.checked&&te)te.classList.remove('show')})}})();
+        (function(){var a=document.getElementById('tent-amount'),c=document.getElementById('total_tents'),o=document.getElementById('tent-payout-preview');function update(){var amount=Number(a.value),count=Number(c.value);o.textContent=amount>0&&Number.isInteger(count)&&count>0?'KES '+Math.round(amount*count).toLocaleString('en-KE'):'Enter the tent amount and available tent count'}a.addEventListener('input',update);c.addEventListener('input',update)})();
     </script>
 
     <script src="/static/js/registration-profile.js"></script>

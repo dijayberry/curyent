@@ -68,7 +68,7 @@ class ProviderRegistrationTests(unittest.TestCase):
             }),
             ('tents', 'tent', {
                 'business_name': 'Sample Tents', 'tent_sizes': '6x6', 'total_tents': '12',
-                'tent_description': 'Sample tent rental service', 'daily_rate': '9000',
+                'tent_description': 'Sample tent rental service', 'tent_amount': '9000',
                 'tent_photos': (io.BytesIO(b'tent-photo'), 'tent.webp'),
             }),
             ('caterer', 'caterer', {
@@ -229,6 +229,55 @@ class ProviderRegistrationTests(unittest.TestCase):
 
         self.assertNotIn('name="per_person_rate"', markup)
         self.assertNotIn('id="per-person-rate"', markup)
+
+    def test_tent_registration_uses_tent_amount_and_shows_inventory_payout_preview(self):
+        response = self.client.get('/account/tents')
+
+        self.assertEqual(response.status_code, 200)
+        markup = response.get_data(as_text=True)
+        self.assertIn('name="tent_amount"', markup)
+        self.assertIn('Amount per Tent (KES)', markup)
+        self.assertIn('Total payout for all available tents', markup)
+        self.assertNotIn('Daily Rate (KES)', markup)
+
+    def test_other_provider_registration_forms_label_daily_amount(self):
+        project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for template_name in ('djs.html', 'venue.html', 'photographer.html', 'caterer.html'):
+            with self.subTest(template=template_name):
+                with open(os.path.join(project_root, 'templates', 'account', template_name), encoding='utf-8') as template_file:
+                    markup = template_file.read()
+                self.assertIn('Amount Paid Daily (KES)', markup)
+                self.assertNotIn('Daily Rate (KES)', markup)
+
+    def test_tent_signup_saves_tent_amount_and_inventory(self):
+        username = 'tent-provider'
+        email = f'{username}@example.com'
+        route = '/account/tents'
+        response = self.client.post(route, data={
+            'username': username,
+            'email': email,
+            'password': 'test-password',
+            'confirm_password': 'test-password',
+            'phone': '712345678',
+            'location': 'Nairobi',
+            'national_id': 'TENT-ID',
+            'business_name': 'Sample Tents',
+            'tent_sizes': '6x6',
+            'total_tents': '8',
+            'tent_description': 'Sample tent rental service',
+            'tent_amount': '2500',
+            'webauthn_ticket': self._passkey_ticket(route, username, email),
+        }, content_type='multipart/form-data')
+
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        user = account_db.get_user_by_username(username)
+        conn = account_db.get_db()
+        profile = conn.execute(
+            'SELECT daily_rate, total_tents FROM tent_inventory WHERE user_id = ?', (user['id'],)
+        ).fetchone()
+        conn.close()
+        self.assertEqual(profile['daily_rate'], 2500)
+        self.assertEqual(profile['total_tents'], 8)
 
 
 if __name__ == '__main__':

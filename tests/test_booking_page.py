@@ -62,7 +62,7 @@ class BookingPageTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'sample-photographer', response.data)
-        self.assertIn(b'KES 27000', response.data)
+        self.assertIn(b'KES 17700', response.data)
 
     def test_provider_deep_link_loads_rate_from_canonical_profile_table(self):
         with self.client.session_transaction() as session:
@@ -107,7 +107,7 @@ class BookingPageTests(unittest.TestCase):
         conn.close()
         self.assertEqual(booking_count, 0)
 
-    def test_single_booking_uses_saved_rate_and_charges_each_event_day(self):
+    def test_single_booking_uses_saved_rate_and_charges_elapsed_24_hour_periods(self):
         with self.client.session_transaction() as session:
             session['user_id'] = self.client_user_id
 
@@ -126,15 +126,102 @@ class BookingPageTests(unittest.TestCase):
         })
 
         self.assertEqual(response.status_code, 200, response.get_json())
-        self.assertEqual(response.get_json()['original_total'], 81000)
+        self.assertEqual(response.get_json()['original_total'], 53100)
         conn = book_module.get_book_db()
         booking = conn.execute('SELECT * FROM bookings').fetchone()
         conn.close()
         self.assertEqual(booking['daily_rate'], 15000)
         self.assertEqual(booking['billable_days'], 3)
-        self.assertEqual(booking['charging_fee'], 36000)
-        self.assertEqual(booking['total_amount'], 81000)
+        self.assertEqual(booking['charging_fee'], 8100)
+        self.assertEqual(booking['total_amount'], 53100)
         self.assertEqual(book_module.get_booking_payout_amount(booking), 45000)
+
+    def test_billable_days_count_started_24_hour_periods(self):
+        cases = [
+            ('2026-03-10', '2026-03-11', '10:00', '09:00', 1),
+            ('2026-03-10', '2026-03-11', '10:00', '10:00', 1),
+            ('2026-03-10', '2026-03-11', '10:00', '11:00', 2),
+            ('2026-03-10', '2026-03-12', '10:00', '10:00', 2),
+            ('2026-03-10', '2026-03-12', '10:00', '10:01', 3),
+        ]
+        for start_date, end_date, start_time, end_time, expected_days in cases:
+            with self.subTest(start=start_date, end=end_date, end_time=end_time):
+                self.assertEqual(
+                    book_module.get_billable_days(
+                        'photographer', start_date, end_date, start_time, end_time
+                    ),
+                    expected_days,
+                )
+
+    def test_under_24_hour_overnight_booking_charges_and_pays_one_daily_amount(self):
+        with self.client.session_transaction() as session:
+            session['user_id'] = self.client_user_id
+
+        response = self.client.post('/api/book', json={
+            'booked_id': self.provider_id,
+            'booked_role': 'photographer',
+            'daily_rate': 1,
+            'event_start_date': '2026-03-10',
+            'event_end_date': '2026-03-11',
+            'celebration_type': 'Wedding',
+            'celebration_title': 'Overnight wedding',
+            'venue_location': 'Nairobi',
+            'start_time': '10:00',
+            'end_time': '09:00',
+            'attendees_count': 100,
+        })
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()['original_total'], 17700)
+        conn = book_module.get_book_db()
+        booking = conn.execute('SELECT * FROM bookings').fetchone()
+        conn.close()
+        self.assertEqual(booking['billable_days'], 1)
+        self.assertEqual(booking['total_amount'], 17700)
+        self.assertEqual(book_module.get_booking_payout_amount(booking), 15000)
+
+    def test_booking_over_24_hours_charges_and_pays_for_two_daily_periods(self):
+        with self.client.session_transaction() as session:
+            session['user_id'] = self.client_user_id
+
+        response = self.client.post('/api/book', json={
+            'booked_id': self.provider_id,
+            'booked_role': 'photographer',
+            'daily_rate': 1,
+            'event_start_date': '2026-03-10',
+            'event_end_date': '2026-03-11',
+            'celebration_type': 'Wedding',
+            'celebration_title': 'Long wedding',
+            'venue_location': 'Nairobi',
+            'start_time': '10:00',
+            'end_time': '11:00',
+            'attendees_count': 100,
+        })
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()['original_total'], 35400)
+        conn = book_module.get_book_db()
+        booking = conn.execute('SELECT * FROM bookings').fetchone()
+        conn.close()
+        self.assertEqual(booking['billable_days'], 2)
+        self.assertEqual(booking['charging_fee'], 5400)
+        self.assertEqual(booking['total_amount'], 35400)
+        self.assertEqual(book_module.get_booking_payout_amount(booking), 30000)
+
+    def test_provider_earnings_use_each_booking_billable_day_snapshot(self):
+        conn = book_module.get_book_db()
+        conn.execute('''
+            INSERT INTO bookings (
+                booker_id, booked_id, booked_role, daily_rate, billable_days,
+                charging_fee, total_amount, status
+            ) VALUES (?, ?, 'photographer', 15000, 3, 8100, 53100, 'accepted')
+        ''', (self.client_user_id, self.provider_id))
+        conn.commit()
+        conn.close()
+
+        stats = profile_module.get_ranking_stats(self.provider_id)
+
+        self.assertEqual(stats['total_earnings'], 45000)
 
     def test_fractional_rates_round_charges_and_payouts_to_whole_kes(self):
         conn = main_db.get_db()
@@ -163,17 +250,17 @@ class BookingPageTests(unittest.TestCase):
         })
 
         self.assertEqual(response.status_code, 200, response.get_json())
-        self.assertEqual(response.get_json()['original_total'], 54001)
+        self.assertEqual(response.get_json()['original_total'], 35401)
         conn = book_module.get_book_db()
         booking = conn.execute('SELECT * FROM bookings').fetchone()
         conn.close()
         self.assertEqual(booking['daily_rate'], 15000.25)
         self.assertEqual(booking['billable_days'], 2)
-        self.assertEqual(booking['charging_fee'], 24000)
-        self.assertEqual(booking['total_amount'], 54001)
+        self.assertEqual(booking['charging_fee'], 5400)
+        self.assertEqual(booking['total_amount'], 35401)
         self.assertEqual(book_module.get_booking_payout_amount(booking), 30001)
 
-    def test_multi_booking_uses_saved_rates_and_each_event_day(self):
+    def test_multi_booking_uses_saved_rates_and_elapsed_24_hour_periods(self):
         main_conn = main_db.get_db()
         cursor = main_conn.cursor()
         cursor.execute(
@@ -207,15 +294,61 @@ class BookingPageTests(unittest.TestCase):
         })
 
         self.assertEqual(response.status_code, 200, response.get_json())
-        self.assertEqual(response.get_json()['total_original'], 108000)
-        self.assertEqual(response.get_json()['total_final'], 97200)
+        self.assertEqual(response.get_json()['total_original'], 70800)
+        self.assertEqual(response.get_json()['total_final'], 63720)
         conn = book_module.get_book_db()
         bookings = conn.execute('SELECT * FROM bookings ORDER BY id').fetchall()
         conn.close()
         self.assertEqual([booking['daily_rate'] for booking in bookings], [15000, 5000])
         self.assertEqual([booking['billable_days'] for booking in bookings], [3, 3])
-        self.assertEqual([booking['charging_fee'] for booking in bookings], [36000, 12000])
+        self.assertEqual([booking['charging_fee'] for booking in bookings], [8100, 2700])
         self.assertEqual([book_module.get_booking_payout_amount(booking) for booking in bookings], [45000, 15000])
+
+    def test_tent_booking_uses_all_inventory_as_event_payout_plus_18_percent(self):
+        main_conn = main_db.get_db()
+        cursor = main_conn.cursor()
+        cursor.execute(
+            'INSERT INTO users (username, email, password, role) VALUES (?, ?, ?, ?)',
+            ('sample-tent-provider', 'tents@example.com', 'password-hash', 'tent'),
+        )
+        tent_provider_id = cursor.lastrowid
+        cursor.execute(
+            'INSERT INTO tent_inventory (user_id, daily_rate, total_tents) VALUES (?, ?, ?)',
+            (tent_provider_id, 2500, 8),
+        )
+        main_conn.commit()
+        main_conn.close()
+
+        with self.client.session_transaction() as session:
+            session['user_id'] = self.client_user_id
+
+        listing_response = self.client.get('/bookings')
+        self.assertIn(b'Tent package total (all available tents)', listing_response.data)
+        self.assertIn(b'KES 23600', listing_response.data)
+
+        response = self.client.post('/api/book', json={
+            'booked_id': tent_provider_id,
+            'booked_role': 'tent',
+            'daily_rate': 1,
+            'event_start_date': '2026-03-10',
+            'event_end_date': '2026-03-12',
+            'celebration_type': 'Wedding',
+            'celebration_title': 'Tent booking',
+            'venue_location': 'Nairobi',
+            'start_time': '10:00',
+            'end_time': '18:00',
+            'attendees_count': 100,
+        })
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()['original_total'], 23600)
+        conn = book_module.get_book_db()
+        booking = conn.execute('SELECT * FROM bookings').fetchone()
+        conn.close()
+        self.assertEqual(booking['daily_rate'], 20000)
+        self.assertEqual(booking['billable_days'], 1)
+        self.assertEqual(booking['charging_fee'], 3600)
+        self.assertEqual(book_module.get_booking_payout_amount(booking), 20000)
 
     def test_legacy_bookings_migrate_with_one_billable_day(self):
         legacy_path = os.path.join(self.temp_dir.name, 'legacy-booking.db')

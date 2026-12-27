@@ -33,6 +33,7 @@ import templates.book.mpesa as mpesa_module
 
 book_bp = Blueprint('book', __name__)
 EVENT_TIMEZONE = timezone(timedelta(hours=3))
+BOOKING_PLATFORM_FEE_RATE = Decimal('0.18')
 
 
 def get_book_db():
@@ -76,20 +77,51 @@ def get_event_day_count(event_start_date, event_end_date=None):
     return (end - start).days + 1
 
 
+def get_event_duration_days(event_start_date, event_end_date, start_time, end_time):
+    """Round event duration up to whole 24-hour periods, with a minimum of one."""
+    get_event_day_count(event_start_date, event_end_date)
+    try:
+        start_day = date.fromisoformat(str(event_start_date))
+        end_day = date.fromisoformat(str(event_end_date)) if event_end_date else start_day
+        parsed_start_time = datetime.strptime(str(start_time), '%H:%M').time()
+        parsed_end_time = datetime.strptime(str(end_time), '%H:%M').time()
+    except (TypeError, ValueError):
+        raise ValueError('Enter valid event dates and times.')
+
+    start = datetime.combine(start_day, parsed_start_time)
+    end = datetime.combine(end_day, parsed_end_time)
+    duration = end - start
+    if duration <= timedelta(0):
+        raise ValueError('Event end date and time must be after the start date and time.')
+    return duration.days + bool(duration.seconds or duration.microseconds)
+
+
 def round_kes(amount):
     """Round a non-negative KES amount to the whole shillings accepted by Daraja."""
     return amount.quantize(Decimal('1'), rounding=ROUND_HALF_UP)
 
 
-def get_billable_days(booked_role, event_start_date, event_end_date=None):
-    """DJs charge per event; other provider categories charge per event day."""
+def calculate_booking_total(provider_service_total):
+    """Add the 18% platform fee to the provider's service amount and round to KES."""
+    return round_kes(provider_service_total * (Decimal('1') + BOOKING_PLATFORM_FEE_RATE))
+
+
+def get_billable_days(booked_role, event_start_date, event_end_date=None, start_time=None, end_time=None):
+    """DJs and tent packages charge per event; daily providers charge per 24-hour period."""
     canonical_role = CANONICAL_PROVIDER_ROLES.get(str(booked_role or '').strip().lower())
     if not canonical_role:
         raise ValueError('Select a valid provider role.')
-    if canonical_role == 'dj':
-        get_event_day_count(event_start_date, event_end_date)
+    if start_time is not None or end_time is not None:
+        if not start_time or not end_time:
+            raise ValueError('Event start and end time are required.')
+        duration_days = get_event_duration_days(
+            event_start_date, event_end_date, start_time, end_time
+        )
+    else:
+        duration_days = get_event_day_count(event_start_date, event_end_date)
+    if canonical_role in ('dj', 'tent'):
         return 1
-    return get_event_day_count(event_start_date, event_end_date)
+    return duration_days
 
 
 def get_provider_rate(provider_id, booked_role):
@@ -103,8 +135,9 @@ def get_provider_rate(provider_id, booked_role):
     table_name, rate_column = rate_mapping
     conn = main_db.get_db()
     try:
+        inventory_column = ', p.total_tents AS inventory_count' if canonical_role == 'tent' else ''
         row = conn.execute(f'''
-            SELECT u.role, p.{rate_column} AS unit_rate
+            SELECT u.role, p.{rate_column} AS unit_rate{inventory_column}
             FROM users u
             JOIN {table_name} p ON p.user_id = u.id
             WHERE u.id = ?
@@ -120,6 +153,14 @@ def get_provider_rate(provider_id, booked_role):
         return None
     if not rate.is_finite() or rate <= 0:
         return None
+    if canonical_role == 'tent':
+        try:
+            inventory_count = int(row['inventory_count'])
+        except (TypeError, ValueError):
+            return None
+        if inventory_count < 1:
+            return None
+        rate *= inventory_count
     return rate
 
 
@@ -776,10 +817,12 @@ def get_bookable_profiles(exclude_user_id=None, exclude_role=None):
     # Tents — exclude if the booker is a tent
     if exclude_role not in ('tent', 'tents'):
         main_cursor.execute('''
-            SELECT u.id, u.username, u.role, u.phone, u.location, u.profile_image, t.daily_rate, 'tent_inventory' as profile_table
+            SELECT u.id, u.username, u.role, u.phone, u.location, u.profile_image,
+                   (t.daily_rate * t.total_tents) AS daily_rate, 'tent_inventory' as profile_table
             FROM users u
             JOIN tent_inventory t ON u.id = t.user_id
             WHERE u.role IN ('tent', 'tents') AND u.id != ?
+              AND t.daily_rate > 0 AND t.total_tents > 0
         ''', (exclude_user_id,))
         for row in main_cursor.fetchall():
             profiles.append(dict(row))
@@ -878,26 +921,10 @@ def booking_page():
             user_dict = dict(user)
             role = user_dict['role']
             main_conn.close()
-            # Map role to the corresponding profile table and rate column (in curyent.db)
-            role_tables = {
-                'dj': ('dj_equipment', 'total_per_event'),
-                'venue': ('event_venues', 'daily_rate'),
-                'event': ('event_venues', 'daily_rate'),
-                'photographer': ('photographer_profiles', 'daily_rate'),
-                'tent': ('tent_inventory', 'daily_rate'),
-                'tents': ('tent_inventory', 'daily_rate'),
-                'caterer': ('caterer_profiles', 'daily_rate'),
-            }
-            if role in role_tables:
-                table, rate_col = role_tables[role]
-                main_conn = main_db.get_db()
-                main_cursor = main_conn.cursor()
-                main_cursor.execute(f'SELECT {rate_col} as daily_rate FROM {table} WHERE user_id = ?', (provider_id,))
-                rate_row = main_cursor.fetchone()
-                if rate_row:
-                    user_dict['daily_rate'] = rate_row['daily_rate']
-                    provider = user_dict
-                main_conn.close()
+            provider_rate = get_provider_rate(provider_id, role)
+            if provider_rate is not None:
+                user_dict['daily_rate'] = float(provider_rate)
+                provider = user_dict
 
     return render_template('book/booking.html',
                            profiles=profiles,
@@ -939,11 +966,6 @@ def create_booking():
     if not event_start_date:
         return jsonify({'success': False, 'message': 'Event start date is required'}), 400
 
-    try:
-        billable_days = get_billable_days(booked_role, event_start_date, event_end_date)
-    except ValueError as error:
-        return jsonify({'success': False, 'message': str(error)}), 400
-
     provider_rate = get_provider_rate(booked_id, booked_role)
     if provider_rate is None:
         return jsonify({'success': False, 'message': 'This provider or their saved rate is unavailable.'}), 404
@@ -967,8 +989,12 @@ def create_booking():
     if attendees_count <= 0:
         return jsonify({'success': False, 'message': 'Number of attendees is required'}), 400
 
-    if end_time <= start_time:
-        return jsonify({'success': False, 'message': 'Event end time must be after the start time.'}), 400
+    try:
+        billable_days = get_billable_days(
+            booked_role, event_start_date, event_end_date, start_time, end_time
+        )
+    except ValueError as error:
+        return jsonify({'success': False, 'message': str(error)}), 400
 
     # Check booking constraints
     allowed, reason = can_book(user_id, booked_id, booked_role)
@@ -979,7 +1005,7 @@ def create_booking():
     daily_rate = float(provider_rate)
     provider_service_total = provider_rate * billable_days
     provider_payout = round_kes(provider_service_total)
-    original_total = float(round_kes(provider_service_total * Decimal('1.8')))
+    original_total = float(calculate_booking_total(provider_service_total))
     charging_fee = float(Decimal(str(original_total)) - provider_payout)
 
     # Check if the booker is a service provider (DJ, venue, photographer, tent, caterer)
@@ -1221,8 +1247,10 @@ def create_multi_booking():
     if attendees_count <= 0:
         return jsonify({'success': False, 'message': 'Number of attendees is required'}), 400
 
-    if end_time <= start_time:
-        return jsonify({'success': False, 'message': 'Event end time must be after the start time.'}), 400
+    try:
+        get_event_duration_days(event_start_date, event_end_date, start_time, end_time)
+    except ValueError as error:
+        return jsonify({'success': False, 'message': str(error)}), 400
 
     # Check for duplicate roles — each role can only be booked once
     roles = [CANONICAL_PROVIDER_ROLES.get(str(p.get('booked_role') or '').strip().lower()) for p in providers if isinstance(p, dict)]
@@ -1282,10 +1310,12 @@ def create_multi_booking():
 
     for idx, p in enumerate(providers):
         daily_rate = float(p['unit_rate'])
-        billable_days = get_billable_days(p['booked_role'], event_start_date, event_end_date)
+        billable_days = get_billable_days(
+            p['booked_role'], event_start_date, event_end_date, start_time, end_time
+        )
         provider_service_total = p['unit_rate'] * billable_days
         provider_payout = round_kes(provider_service_total)
-        original_total = float(round_kes(provider_service_total * Decimal('1.8')))
+        original_total = float(calculate_booking_total(provider_service_total))
         charging_fee = float(Decimal(str(original_total)) - provider_payout)
 
         # Apply base 10% discount

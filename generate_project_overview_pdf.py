@@ -292,8 +292,8 @@ def page_booking_and_money():
     y = draw_section_title(draw, y, "Price and payment behavior", "Implementation details")
     draw.rounded_rectangle((MARGIN, y, PAGE_W - MARGIN, y + 235), radius=18, fill=PALE_GOLD, outline=(238, 221, 175), width=2)
     draw.text((MARGIN + 28, y + 22), "Booking price model in the source", font=FONT_BOLD, fill=INK)
-    draw.text((MARGIN + 34, y + 75), "Base total = 1.8 × provider rate", font=get_font(30, True), fill=BLUE)
-    draw.text((MARGIN + 34, y + 122), "Platform charge recorded = 0.8 × provider rate", font=FONT_BODY, fill=INK)
+    draw.text((MARGIN + 34, y + 75), "Base total = 1.18 × provider rate", font=get_font(30, True), fill=BLUE)
+    draw.text((MARGIN + 34, y + 122), "Platform fee = 0.18 × provider rate", font=FONT_BODY, fill=INK)
     draw_paragraph(draw, MARGIN + 620, y + 77, "The implementation also includes provider/loyalty and multi-provider discounts. Confirm the business rules and displayed totals against the live configuration before using this as a financial specification.", FONT_SMALL, MUTED, 390, 5)
     y += 263
     draw_card(draw, (MARGIN, y, PAGE_W - MARGIN, y + 170), "Integrations and fallbacks", "Africa’s Talking is used for SMS/OTP when credentials are set. M-Pesa integration includes customer STK Push and provider B2C payout calls. When M-Pesa is not configured, initiation can be reported as simulated; treat that path as a development fallback, not proof of a real payment.", accent=TEAL, bg=WHITE)

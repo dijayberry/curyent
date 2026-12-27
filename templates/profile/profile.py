@@ -220,13 +220,13 @@ def get_ranking_stats(user_id):
     ''', (user_id,))
     orders_received = {row['status']: row['count'] for row in cursor.fetchall()}
 
-    # Total earnings (accepted bookings where user is booked)
+    # Estimated earnings for accepted bookings use each booking's saved payout days.
     cursor.execute('''
-        SELECT COALESCE(SUM(daily_rate * 2), 0) as total_earnings
+        SELECT daily_rate, billable_days
         FROM bookings
         WHERE booked_id = ? AND status = 'accepted'
     ''', (user_id,))
-    earnings = cursor.fetchone()['total_earnings']
+    earnings = sum(book_module.get_booking_payout_amount(row) for row in cursor.fetchall())
 
     # Average rating from feedback
     probase_conn = get_probase_db()

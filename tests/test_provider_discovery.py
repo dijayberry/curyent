@@ -59,9 +59,15 @@ class ProviderDiscoveryTests(unittest.TestCase):
                 (f'{role}-user', f'{role}@example.com', 'password-hash', role, 'Nairobi'),
             )
             user_id = cursor.lastrowid
-            conn.execute(
-                f'INSERT INTO {table} (user_id, {rate_column}) VALUES (?, ?)', (user_id, rate)
-            )
+            if role == 'tent':
+                conn.execute(
+                    f'INSERT INTO {table} (user_id, {rate_column}, total_tents) VALUES (?, ?, ?)',
+                    (user_id, rate, 2),
+                )
+            else:
+                conn.execute(
+                    f'INSERT INTO {table} (user_id, {rate_column}) VALUES (?, ?)', (user_id, rate)
+                )
             self.provider_ids[role] = user_id
         conn.commit()
         conn.close()
@@ -70,7 +76,7 @@ class ProviderDiscoveryTests(unittest.TestCase):
         expected_rates = {
             'venue': 15000,
             'photographer': 12000,
-            'tent': 9000,
+            'tent': 18000,
             'caterer': 18000,
         }
         for role, expected_rate in expected_rates.items():
