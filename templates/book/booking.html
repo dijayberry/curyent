@@ -133,7 +133,7 @@
                         <div class="rate-breakdown">
                             <div class="rate-row you-pay">
                                 <span>{{ 'Tent package total (all available tents)' if profile['role'] in ['tent', 'tents'] else 'Price per event' if profile['role'] == 'dj' else 'Price per 24-hour period' }}</span>
-                                <span>KES {{ (profile['daily_rate'] * 1.18 + 0.5) | int }}</span>
+                                <span>KES {{ ((((profile['daily_rate'] + 0.5) | int) * 1.22 + 0.5) | int) }}</span>
                             </div>
                         </div>
                     </div>

@@ -2,7 +2,7 @@
    LOGIN REDIRECT TIMER (20 seconds)
 ========================= */
 
-var BOOKING_PLATFORM_FEE_RATE = 0.18;
+var BOOKING_PLATFORM_FEE_RATE = 0.22;
 
 // isLoggedIn is set by server-side template in booking.html
 
@@ -318,7 +318,8 @@ function updateSingleBookingQuote() {
     }
 
     var billableDays = getServiceBillableDays(role, eventDays);
-    var originalTotal = Math.round(rate * (1 + BOOKING_PLATFORM_FEE_RATE) * billableDays);
+    var providerPayout = Math.round(rate * billableDays);
+    var originalTotal = Math.round(providerPayout * (1 + BOOKING_PLATFORM_FEE_RATE));
     label.textContent = role === 'tent' || role === 'tents' ? 'Tent package total (all available tents)' :
         role === 'dj' ? 'Total price per event' :
             'Total price for ' + eventDays + (eventDays === 1 ? ' 24-hour period' : ' 24-hour periods');
@@ -951,7 +952,8 @@ function updateMultiSelection() {
             return;
         }
         multiSelectedProviders.forEach(function (p) {
-            var price = Math.round(p.daily_rate * (1 + BOOKING_PLATFORM_FEE_RATE) * getServiceBillableDays(p.booked_role, eventDays));
+            var providerPayout = Math.round(p.daily_rate * getServiceBillableDays(p.booked_role, eventDays));
+            var price = Math.round(providerPayout * (1 + BOOKING_PLATFORM_FEE_RATE));
             var providerDiscount = Math.round(price * 0.1);
             originalTotal += price;
             discount += providerDiscount;
@@ -964,7 +966,8 @@ function updateMultiSelection() {
             discountBadge.innerHTML = '<i class="fas fa-tag"></i> 10% + 5% bonus on 5th!';
             // Calculate the 5th provider's extra discount
             var fifthProvider = multiSelectedProviders[4];
-            var fifthOriginal = Math.round(fifthProvider.daily_rate * (1 + BOOKING_PLATFORM_FEE_RATE) * getServiceBillableDays(fifthProvider.booked_role, eventDays));
+            var fifthPayout = Math.round(fifthProvider.daily_rate * getServiceBillableDays(fifthProvider.booked_role, eventDays));
+            var fifthOriginal = Math.round(fifthPayout * (1 + BOOKING_PLATFORM_FEE_RATE));
             var fifthAfter10Percent = fifthOriginal - Math.round(fifthOriginal * 0.1);
             var fifthBonus = Math.round(fifthAfter10Percent * 0.05);
             discount += fifthBonus;
@@ -1012,7 +1015,8 @@ function updateMultiBookingPricing() {
         var role = item.dataset.role;
         var rate = parseFloat(item.dataset.rate);
         var billableDays = getServiceBillableDays(role, eventDays);
-        var price = Math.round(rate * (1 + BOOKING_PLATFORM_FEE_RATE) * billableDays);
+        var providerPayout = Math.round(rate * billableDays);
+        var price = Math.round(providerPayout * (1 + BOOKING_PLATFORM_FEE_RATE));
         originalTotal += price;
         prices.push(price);
         var priceLabel = role === 'dj' || role === 'tent' || role === 'tents' ? ' per event' :

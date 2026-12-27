@@ -33,7 +33,7 @@ import templates.book.mpesa as mpesa_module
 
 book_bp = Blueprint('book', __name__)
 EVENT_TIMEZONE = timezone(timedelta(hours=3))
-BOOKING_PLATFORM_FEE_RATE = Decimal('0.18')
+BOOKING_PLATFORM_FEE_RATE = Decimal('0.22')
 
 
 def get_book_db():
@@ -101,9 +101,9 @@ def round_kes(amount):
     return amount.quantize(Decimal('1'), rounding=ROUND_HALF_UP)
 
 
-def calculate_booking_total(provider_service_total):
-    """Add the 18% platform fee to the provider's service amount and round to KES."""
-    return round_kes(provider_service_total * (Decimal('1') + BOOKING_PLATFORM_FEE_RATE))
+def calculate_booking_total(provider_payout):
+    """Add the 22% platform fee to the rounded provider payout and round to KES."""
+    return round_kes(provider_payout * (Decimal('1') + BOOKING_PLATFORM_FEE_RATE))
 
 
 def get_billable_days(booked_role, event_start_date, event_end_date=None, start_time=None, end_time=None):
@@ -1005,7 +1005,7 @@ def create_booking():
     daily_rate = float(provider_rate)
     provider_service_total = provider_rate * billable_days
     provider_payout = round_kes(provider_service_total)
-    original_total = float(calculate_booking_total(provider_service_total))
+    original_total = float(calculate_booking_total(provider_payout))
     charging_fee = float(Decimal(str(original_total)) - provider_payout)
 
     # Check if the booker is a service provider (DJ, venue, photographer, tent, caterer)
@@ -1315,7 +1315,7 @@ def create_multi_booking():
         )
         provider_service_total = p['unit_rate'] * billable_days
         provider_payout = round_kes(provider_service_total)
-        original_total = float(calculate_booking_total(provider_service_total))
+        original_total = float(calculate_booking_total(provider_payout))
         charging_fee = float(Decimal(str(original_total)) - provider_payout)
 
         # Apply base 10% discount
