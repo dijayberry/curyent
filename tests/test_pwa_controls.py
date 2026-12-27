@@ -36,14 +36,18 @@ class PwaControlTests(unittest.TestCase):
         service_worker = (ROOT / 'static' / 'service-worker.js').read_text(encoding='utf-8')
         self.assertIn("var CACHE_NAME = 'curyent-static-v7';", service_worker)
 
-    def test_unread_notification_count_is_shown_on_page_and_installed_app_icon(self):
+    def test_unread_notification_count_is_shown_on_home_and_notifications_page(self):
         home_template = (ROOT / 'templates' / 'home' / 'home.html').read_text(encoding='utf-8')
+        home_script = (ROOT / 'static' / 'js' / 'home.js').read_text(encoding='utf-8')
         notifications_template = (ROOT / 'templates' / 'notifications' / 'notifications.html').read_text(encoding='utf-8')
 
         self.assertIn('id="chat-badge-desktop"', home_template)
         self.assertIn('id="chat-badge-mobile"', home_template)
-        self.assertNotIn('id="notif-badge-desktop"', home_template)
-        self.assertNotIn('id="notif-badge-mobile"', home_template)
+        self.assertIn('id="notif-badge-desktop"', home_template)
+        self.assertIn('id="notif-badge-mobile"', home_template)
+        self.assertIn("fetch('/api/notifications/unread-count')", home_script)
+        self.assertIn('updateBadgeDisplay(notificationBadges, count);', home_script)
+        self.assertIn('window.curyentUpdateAppBadge(count)', home_script)
         self.assertIn('id="notif-unread-count"', notifications_template)
         self.assertIn("countEl.textContent = count + ' New';", notifications_template)
         self.assertIn("countEl.style.display = 'inline';", notifications_template)

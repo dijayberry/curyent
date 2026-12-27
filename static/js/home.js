@@ -261,12 +261,18 @@ function updateBadgeDisplay(badges, count) {
     var isLoggedIn = window.__homeLoggedIn === true;
     if (!isLoggedIn) return;
 
+    var notificationBadges = [
+        document.getElementById('notif-badge-desktop'),
+        document.getElementById('notif-badge-mobile')
+    ];
+
     function fetchNotifUnreadCount() {
         fetch('/api/notifications/unread-count')
             .then(function (res) { return res.json(); })
             .catch(function () { return { success: false }; })
             .then(function (result) {
                 var count = result.success ? result.unread_count || 0 : 0;
+                updateBadgeDisplay(notificationBadges, count);
                 if (window.curyentUpdateAppBadge) window.curyentUpdateAppBadge(count);
             });
     }
