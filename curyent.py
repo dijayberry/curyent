@@ -1,5 +1,4 @@
 import os
-from datetime import datetime, timedelta
 from flask import Flask, render_template, send_from_directory, session, request, jsonify
 from templates.account import account_bp
 from templates.book import book_bp
@@ -293,105 +292,18 @@ def check_and_process_event_payouts():
     import time
     while True:
         try:
-            import templates.book.book as book_module
-            conn = book_module.get_book_db()
-            cursor = conn.cursor()
-
-            # Find bookings that:
-            # 1. Are approved (service delivered)
-            # 2. Have not been paid yet
-            # 3. Have an event_end_date within the next 5 minutes of the 2-hour-before mark
-            cursor.execute('''
-                SELECT b.*, u.phone as provider_phone
-                FROM bookings b
-                LEFT JOIN users u ON b.booked_id = u.id
-                WHERE b.approval_status = 'approved'
-                  AND b.payout_status NOT IN ('paid', 'payout_failed')
-                  AND b.event_end_date IS NOT NULL
-            ''')
-            bookings = cursor.fetchall()
-
-            now = datetime.now()
-            payout_window_start = timedelta(minutes=115)  # 1h55m before end (5-min window)
-            payout_window_end = timedelta(minutes=120)     # 2h before end
-
-            for booking in bookings:
-                try:
-                    event_end = datetime.fromisoformat(booking['event_end_date'])
-                    time_until_end = event_end - now
-
-                    # Check if we're in the payout window (2 hours before end, ±5 min)
-                    if payout_window_start <= time_until_end <= payout_window_end:
-                        print(f'[Payout Scheduler] Triggering payout for booking {booking["id"]} - '
-                              f'event ends at {booking["event_end_date"]}')
-
-                        # Initiate B2C payout
-                        payout_success = False
-                        if booking['provider_phone']:
-                            import templates.book.mpesa as mpesa_module
-                            mpesa_payout_result = mpesa_module.initiate_b2c_payout(
-                                recipient_phone=booking['provider_phone'],
-                                amount=booking['daily_rate'],
-                                occasion=f'Service payout for {booking.get("celebration_title", "booking")}'
-                            )
-                            print(f'[Payout Scheduler] B2C result: {mpesa_payout_result}')
-                            # Only mark as paid if the payout was actually initiated (not simulated)
-                            payout_success = mpesa_payout_result.get('success', False) and not mpesa_payout_result.get('simulated', False)
-                        else:
-                            # No phone number — mark as failed
-                            print(f'[Payout Scheduler] No provider phone for booking {booking["id"]}')
-
-                        # Update payout status based on actual result
-                        now_iso = now.isoformat()
-                        if payout_success:
-                            cursor.execute('''
-                                UPDATE bookings SET payout_status = 'paid', payout_at = ?
-                                WHERE id = ?
-                            ''', (now_iso, booking['id']))
-                        else:
-                            # Mark as pending retry for simulated/failed payouts
-                            cursor.execute('''
-                                UPDATE bookings SET payout_status = 'pending_retry'
-                                WHERE id = ? AND payout_status = 'scheduled_for_event'
-                            ''', (booking['id'],))
-                        conn.commit()
-
-                        # Send notification
-                        try:
-                            import templates.notifications.noti as noti_module
-                            if payout_success:
-                                noti_module.create_notification(
-                                    user_id=booking['booked_id'],
-                                    title='Payout processed',
-                                    message=f'You have been paid KES {booking["daily_rate"]:.0f} for '
-                                            f'{booking.get("celebration_title", "the event")}.',
-                                    notification_type='payout',
-                                    related_item_id=booking['id'],
-                                    priority='medium'
-                                )
-                            else:
-                                noti_module.create_notification(
-                                    user_id=booking['booked_id'],
-                                    title='Payout pending',
-                                    message=f'Your payout of KES {booking["daily_rate"]:.0f} for '
-                                            f'{booking.get("celebration_title", "the event")} is being processed.',
-                                    notification_type='payment_pending',
-                                    related_item_id=booking['id'],
-                                    priority='low'
-                                )
-                        except Exception:
-                            pass
-
-                except Exception as e:
-                    print(f'[Payout Scheduler] Error processing booking: {e}')
-
-            conn.close()
-
+            process_due_event_payouts()
         except Exception as e:
             print(f'[Payout Scheduler] Error in payout check cycle: {e}')
 
         # Wait 60 seconds before next check
         time.sleep(60)
+
+
+def process_due_event_payouts(now=None):
+    """Run one payout scheduling cycle using the isolated scheduler module."""
+    from templates.book.scheduler import process_due_event_payouts as process_cycle
+    return process_cycle(now)
 
 
 def start_payout_scheduler():

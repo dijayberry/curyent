@@ -1,10 +1,12 @@
 from flask import Blueprint, render_template, jsonify, request, session, redirect, url_for
 from functools import wraps
 import json
+import math
 import os
 import re
 import secrets
 import time
+from decimal import Decimal, InvalidOperation
 import templates.account.db as db
 import templates.account.whatsapp as whatsapp
 
@@ -18,6 +20,66 @@ REGISTRATION_UPLOAD_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'static', 'uploads'
 )
 ALLOWED_REGISTRATION_IMAGE_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'webp'}
+DJ_EQUIPMENT_PRICES = {
+    'equipment_pc': 700,
+    'equipment_controller': 800,
+    'equipment_mixer': 3000,
+    'equipment_speakers': 3000,
+    'equipment_generator': 2000,
+    'equipment_projector': 2000,
+    'equipment_microphones': 1500,
+    'equipment_instruments': 2000,
+}
+DJ_EQUIPMENT_MODEL_FIELDS = {
+    'equipment_pc': 'pc_model',
+    'equipment_controller': 'controller_model',
+    'equipment_projector': 'projector_model',
+}
+DJ_EQUIPMENT_IMAGE_FIELDS = {
+    'equipment_mixer': 'mixer_image',
+    'equipment_speakers': 'speakers_image',
+    'equipment_generator': 'generator_image',
+    'equipment_microphones': 'microphones_image',
+    'equipment_instruments': 'instruments_image',
+}
+
+
+def parse_registration_rate(value):
+    """Return a finite, positive KES rate or None for invalid input."""
+    try:
+        amount = Decimal(str(value).strip())
+        numeric_amount = float(amount)
+    except (InvalidOperation, TypeError, ValueError, OverflowError):
+        return None
+
+    if not amount.is_finite() or amount <= 0 or not math.isfinite(numeric_amount):
+        return None
+    return numeric_amount
+
+
+def calculate_dj_event_rate(daily_rate, form, files):
+    """Match the signup preview by adding selected equipment with submitted evidence."""
+    equipment_total = 0
+    for equipment_field, price in DJ_EQUIPMENT_PRICES.items():
+        if form.get(equipment_field) != 'on':
+            continue
+
+        model_field = DJ_EQUIPMENT_MODEL_FIELDS.get(equipment_field)
+        if model_field:
+            verified = bool(form.get(model_field, '').strip())
+        else:
+            image_field = DJ_EQUIPMENT_IMAGE_FIELDS[equipment_field]
+            verified = any(
+                uploaded_file and uploaded_file.filename and
+                '.' in uploaded_file.filename and
+                uploaded_file.filename.rsplit('.', 1)[1].lower() in ALLOWED_REGISTRATION_IMAGE_EXTENSIONS
+                for uploaded_file in files.getlist(image_field)
+            )
+
+        if verified:
+            equipment_total += price
+
+    return daily_rate + equipment_total
 
 
 def require_webauthn_registration(view):
@@ -201,7 +263,9 @@ def djs():
         phone = request.form.get('phone', '').strip()
         location = request.form.get('location', '').strip()
         national_id = request.form.get('national_id', '').strip()
-        daily_rate = float(request.form.get('daily_rate', '0'))
+        daily_rate = parse_registration_rate(request.form.get('daily_rate'))
+        if daily_rate is None:
+            return jsonify({'success': False, 'message': 'Enter a valid daily rate greater than zero.'}), 400
         
         # Normalize phone number to +2547xxxxxxxx format
         normalized_phone, phone_msg = normalize_phone(phone)
@@ -209,24 +273,7 @@ def djs():
             return jsonify({'success': False, 'message': phone_msg}), 400
         phone = normalized_phone
         
-        # Calculate equipment value from checked equipment items
-        equipment_prices = {
-            'equipment_pc': 700,
-            'equipment_controller': 800,
-            'equipment_mixer': 3000,
-            'equipment_speakers': 3000,
-            'equipment_generator': 2000,
-            'equipment_projector': 2000,
-            'equipment_microphones': 1500,
-            'equipment_instruments': 2000,
-        }
-        equipment_value = 0
-        for equip_key, price in equipment_prices.items():
-            if request.form.get(equip_key) == 'on':
-                equipment_value += price
-        
-        # Total per event = Daily Rate + Equipment value
-        total_per_event = daily_rate + equipment_value
+        total_per_event = calculate_dj_event_rate(daily_rate, request.form, request.files)
         
         # Collect equipment model details
         pc_model = request.form.get('pc_model', '').strip()
@@ -352,7 +399,7 @@ def djs():
         
         return jsonify({'success': True, 'message': 'DJ account created successfully', 'user_id': user_id, 'redirect': '/profile'})
     
-    return render_template('account/djs.html')
+    return render_template('account/djs.html', equipment_prices=DJ_EQUIPMENT_PRICES)
 
 
 @account_bp.route('/account/venue', methods=['GET', 'POST'])
@@ -365,7 +412,9 @@ def venue():
         phone = request.form.get('phone', '').strip()
         location = request.form.get('location', '').strip()
         national_id = request.form.get('national_id', '').strip()
-        daily_rate = request.form.get('daily_rate', '0')
+        daily_rate = parse_registration_rate(request.form.get('daily_rate'))
+        if daily_rate is None:
+            return jsonify({'success': False, 'message': 'Enter a valid daily rate greater than zero.'}), 400
         
         # Normalize phone number to +2547xxxxxxxx format
         normalized_phone, phone_msg = normalize_phone(phone)
@@ -403,7 +452,7 @@ def venue():
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ''', (user_id, request.form.get('venue_name', ''), request.form.get('venue_type', ''),
               int(request.form.get('capacity', 0)), amenities_str,
-              request.form.get('event_description', ''), float(daily_rate), national_id))
+              request.form.get('event_description', ''), daily_rate, national_id))
         conn.commit()
         conn.close()
 
@@ -431,7 +480,9 @@ def photographer():
         phone = request.form.get('phone', '').strip()
         location = request.form.get('location', '').strip()
         national_id = request.form.get('national_id', '').strip()
-        daily_rate = request.form.get('daily_rate', '0')
+        daily_rate = parse_registration_rate(request.form.get('daily_rate'))
+        if daily_rate is None:
+            return jsonify({'success': False, 'message': 'Enter a valid daily rate greater than zero.'}), 400
         
         # Normalize phone number to +2547xxxxxxxx format
         normalized_phone, phone_msg = normalize_phone(phone)
@@ -469,7 +520,7 @@ def photographer():
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', (user_id, request.form.get('business_name', ''), request.form.get('specialization', ''),
               int(request.form.get('experience', 0)), request.form.get('camera_equipment', ''),
-              services_str, request.form.get('photographer_description', ''), float(daily_rate), national_id))
+              services_str, request.form.get('photographer_description', ''), daily_rate, national_id))
         conn.commit()
         conn.close()
 
@@ -497,7 +548,9 @@ def tents():
         phone = request.form.get('phone', '').strip()
         location = request.form.get('location', '').strip()
         national_id = request.form.get('national_id', '').strip()
-        daily_rate = request.form.get('daily_rate', '0')
+        daily_rate = parse_registration_rate(request.form.get('daily_rate'))
+        if daily_rate is None:
+            return jsonify({'success': False, 'message': 'Enter a valid daily rate greater than zero.'}), 400
         
         # Normalize phone number to +2547xxxxxxxx format
         normalized_phone, phone_msg = normalize_phone(phone)
@@ -543,7 +596,7 @@ def tents():
         ''', (user_id, request.form.get('business_name', ''), tent_types_str,
               request.form.get('tent_sizes', ''), int(request.form.get('total_tents', 0)),
               equipment_str, request.form.get('delivery', ''), request.form.get('delivery_areas', ''),
-              request.form.get('tent_description', ''), float(daily_rate), national_id))
+              request.form.get('tent_description', ''), daily_rate, national_id))
         conn.commit()
         conn.close()
 
@@ -571,7 +624,19 @@ def caterer():
         phone = request.form.get('phone', '').strip()
         location = request.form.get('location', '').strip()
         national_id = request.form.get('national_id', '').strip()
-        daily_rate = request.form.get('daily_rate', '0')
+        daily_rate = parse_registration_rate(request.form.get('daily_rate'))
+        if daily_rate is None:
+            return jsonify({'success': False, 'message': 'Enter a valid daily rate greater than zero.'}), 400
+
+        try:
+            max_guests = int(request.form.get('max_guests', '').strip())
+            min_guests_value = request.form.get('min_guests', '').strip()
+            min_guests = int(min_guests_value) if min_guests_value else 0
+        except (TypeError, ValueError):
+            return jsonify({'success': False, 'message': 'Enter valid guest capacity numbers.'}), 400
+
+        if max_guests <= 0 or min_guests < 0 or min_guests > max_guests:
+            return jsonify({'success': False, 'message': 'Guest capacity must be positive and minimum guests cannot exceed maximum guests.'}), 400
         
         # Normalize phone number to +2547xxxxxxxx format
         normalized_phone, phone_msg = normalize_phone(phone)
@@ -612,13 +677,12 @@ def caterer():
         conn = db.get_db()
         cursor = conn.cursor()
         cursor.execute('''
-            INSERT INTO caterer_profiles (user_id, business_name, cuisine_type, per_person_rate, max_guests, min_guests, menu_items, services, dietary_options, caterer_description, daily_rate, national_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO caterer_profiles (user_id, business_name, cuisine_type, max_guests, min_guests, menu_items, services, dietary_options, caterer_description, daily_rate, national_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', (user_id, request.form.get('business_name', ''), request.form.get('cuisine_type', ''),
-              float(request.form.get('per_person_rate', 0)), int(request.form.get('max_guests', 0)),
-              int(request.form.get('min_guests', 0)), request.form.get('menu_items', ''),
+              max_guests, min_guests, request.form.get('menu_items', ''),
               services_str, dietary_str, request.form.get('caterer_description', ''),
-              float(daily_rate), national_id))
+              daily_rate, national_id))
         conn.commit()
         conn.close()
 
@@ -1016,11 +1080,11 @@ def complete_registration():
             dietary = [v for k, v in data.items() if k.startswith('dietary_') and v]
             dietary_str = ','.join(dietary)
             cursor.execute('''
-                INSERT INTO caterer_profiles (user_id, business_name, cuisine_type, per_person_rate, max_guests, min_guests, menu_items, services, dietary_options, caterer_description, daily_rate, national_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO caterer_profiles (user_id, business_name, cuisine_type, max_guests, min_guests, menu_items, services, dietary_options, caterer_description, daily_rate, national_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ''', (user_id, data.get('business_name', ''), data.get('cuisine_type', ''),
-                  float(data.get('per_person_rate', 0) or 0), int(data.get('max_guests', 0) or 0),
-                  int(data.get('min_guests', 0) or 0), data.get('menu_items', ''),
+                  int(data.get('max_guests', 0) or 0), int(data.get('min_guests', 0) or 0),
+                  data.get('menu_items', ''),
                   services_str, dietary_str, data.get('caterer_description', ''),
                   float(data.get('daily_rate', 0) or 0), data.get('national_id', '')))
             conn.commit()

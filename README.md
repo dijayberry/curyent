@@ -54,8 +54,8 @@
 - No need to switch to WhatsApp or another app — everything stays in CURYENT
 
 **5. Get Paid**
-- Receive payments directly via **M-Pesa** when clients confirm bookings
-- Track your earnings and payout history
+- Use **Retry payout** only when CURYENT marks a request retryable; do not retry requests that are processing or need review
+- Track payout status, including processing and review-required outcomes
 
 **6. Build Your Reputation**
 - Collect ratings and reviews from satisfied clients
@@ -70,9 +70,9 @@
 
 **2. Manage the Platform**
 - **Dashboard**: View overall statistics — total users, bookings, conversations, and more
-- **Databases**: Browse and manage all data across 6 databases
+- **Databases**: Browse and manage data across 7 SQLite databases
 - **Users**: Add, edit, or remove user accounts
-- **Bookings**: Monitor and change booking statuses
+- **Bookings**: Monitor bookings and service approvals; payment and payout statuses are callback-confirmed
 - **UI Settings**: Customize button text, section titles, colors, and labels without touching code
 - **System**: Reset databases and manage system operations
 
@@ -82,8 +82,8 @@
 
 ### For Event Clients
 - **One-stop solution**: Find all event services in one platform instead of searching multiple websites
-- **Verified providers**: Book from registered and rated professionals
-- **Secure payments**: Pay through M-Pesa with confidence
+- **Provider profiles**: Browse registered providers and their ratings
+- **M-Pesa payments**: Check booking and payout status through the payment callbacks
 - **Direct communication**: Chat with providers to clarify details before committing
 - **Transparent ratings**: Read reviews from other clients before booking
 - **Easy booking**: Submit requests and track status without phone calls or visits
@@ -93,7 +93,7 @@
 - **No marketing cost**: Your profile works for you 24/7 without advertising expenses
 - **Streamlined workflow**: Manage bookings, chat, and payments in one place
 - **Build reputation**: Collect reviews that grow your credibility over time
-- **Direct payments**: Receive money through M-Pesa without middlemen
+- **M-Pesa payouts**: Receive provider payouts after service approval and Safaricom confirmation
 - **Professional image**: A curated profile showcases your work and services
 
 ### For the Project
@@ -103,10 +103,19 @@
 - **Community trust**: Rating and review system builds a self-regulating ecosystem
 - **Scalable foundation**: Built with modular architecture that supports adding new service categories
 
+## Booking Price Rules
+
+- The server reads the provider's saved profile price when a booking is submitted; a price sent by the browser is not trusted.
+- DJ pricing is per event. Photographer, venue, tent-rental, and catering pricing is per event day; the start and end dates are both counted. If no end date is entered, the booking is one day. An end date before the start date is rejected.
+- Before discounts, the client charge is `provider rate × billable days × 1.8`. The provider's payout is based on `provider rate × billable days`; the remaining charge is the platform fee.
+- Because Daraja M-Pesa accepts whole KES amounts, the charge and payout are rounded to the nearest whole shilling (half up). The platform fee is the rounded charge minus the rounded provider payout.
+- Eligible single bookings receive either the existing 5% provider discount or 5% loyalty discount. Multi-bookings receive 10% per booking; the fifth booking also receives 5% off its already-discounted amount. Discounts are rounded to whole KES per booking.
+- Each new booking saves the provider's unit rate and billable-day count as a snapshot. Older bookings are migrated with one billable day and are not repriced.
+
 ## Tech Stack
 
 - **Backend**: Python 3.11 + Flask
-- **Database**: SQLite (6 databases for different modules)
+- **Database**: SQLite (7 databases for different modules)
 - **Payments**: M-Pesa STK Push for client payments and B2C for provider payouts
 - **Authentication**: WebAuthn passkeys for new registrations and passkey sign-in; password sign-in remains available
 - **Messaging**: SMS via Africa's Talking API for password recovery
@@ -157,7 +166,7 @@ The following environment variables can be configured:
 | `MPESA_SHORT_CODE` | M-Pesa shortcode for payments | Required for M-Pesa payments |
 | `MPESA_PASSKEY` | M-Pesa STK Push passkey | Required for STK Push payments |
 | `MPESA_ENVIRONMENT` | `sandbox` or `production` (defaults to `sandbox`) | Optional |
-| `MPESA_CALLBACK_URL` | Public HTTPS URL for the M-Pesa STK Push callback | Optional |
+| `MPESA_CALLBACK_URL` | Public HTTPS base URL for STK and B2C callbacks (for example `https://www.curyent.com/api/mpesa/callback`) | Optional; required for scheduled payouts if the canonical domain is not used |
 | `MPESA_B2C_INITIATOR_NAME` | M-Pesa B2C initiator name | Required for B2C payouts |
 | `MPESA_B2C_SECURITY_CREDENTIAL` | Encrypted M-Pesa B2C security credential | Required for B2C payouts |
 | `SECRET_KEY` | Unique random Flask signing key; configure it outside source control | Required |
@@ -166,6 +175,20 @@ The following environment variables can be configured:
 | `WEBPUSH_VAPID_PUBLIC_KEY` | Public VAPID key used by installed apps to subscribe | Required for background push |
 | `WEBPUSH_VAPID_PRIVATE_KEY` | Private VAPID key; keep secret and out of Git | Required for background push |
 | `WEBPUSH_VAPID_SUBJECT` | Contact URI for the push service (for example `mailto:dijayberry@curyent.com`) | Optional |
+
+### Provider payout confirmation
+
+Provider B2C payouts are not considered paid when Daraja merely accepts a request. CURYENT stores the payout request IDs and expected amount, then marks the booking paid only after a matching B2C result callback confirms the amount and transaction receipt. A failed result can be retried by the provider; a timeout or amount mismatch is held for manual review to avoid duplicate payouts. The `mpesa_b2c_payouts` table is created automatically.
+
+`MPESA_CALLBACK_URL` is the callback base path. CURYENT appends `/b2c/result` and `/b2c/timeout`; both resulting URLs must be publicly reachable over HTTPS. With the default canonical host, these are `https://www.curyent.com/api/mpesa/callback/b2c/result` and `https://www.curyent.com/api/mpesa/callback/b2c/timeout`.
+
+The recurring payout scheduler is not started by the WSGI web workers. On PythonAnywhere, create a scheduled task to run once per minute, using the hosted WSGI file to load its private environment settings before calling the one-cycle scheduler. For the existing `/var/www/www_curyent_com_wsgi.py` file, the command is:
+
+```bash
+cd /home/DijayBerry/curyent && python3.11 -c "import runpy; runpy.run_path('/var/www/www_curyent_com_wsgi.py'); from curyent import process_due_event_payouts; process_due_event_payouts()"
+```
+
+If the WSGI configuration file has a different path, substitute that path. The scheduled job only initiates payouts whose event end date and end time are present and within the two-hour window. Test this setup with Safaricom sandbox credentials and verify the callback updates a test booking before enabling live B2C credentials.
 
 ## Browser and Installed-App Notifications
 
@@ -253,7 +276,7 @@ If you later want to use a custom domain like `www.curyent.com`:
 
 - **File Uploads**: Currently stored locally. For production, consider using cloud storage (AWS S3, Cloudinary)
 - **Database**: SQLite works for small-scale deployments. For high traffic, migrate to PostgreSQL
-- **Background Tasks**: The payout scheduler runs as a daemon thread. For production, consider using Celery with Redis
+- **Background Tasks**: WSGI does not start the payout scheduler. Configure a one-minute hosted scheduled task or a dedicated worker; never start an uncoordinated payout loop in each WSGI worker.
 - **Secrets**: Never commit API keys to version control. Use environment variables
 
 ## License

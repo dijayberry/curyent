@@ -73,11 +73,15 @@
                 <td><span class="role-badge role-{{ booking.booked_role }}">{{ booking.booked_role | capitalize }}</span></td>
                 <td>KES {{ "%.0f"|format(booking.daily_rate) }}</td>
                 <td>
+                    {% if booking.status == 'paid' %}
+                    <span class="status-badge status-paid">Payment confirmed by M-Pesa</span>
+                    {% else %}
                     <select class="status-select" onchange="updateBookingStatus({{ booking.id }}, 'status', this.value)">
                         <option value="pending" {% if booking.status == 'pending' %}selected{% endif %}>Pending</option>
                         <option value="accepted" {% if booking.status == 'accepted' %}selected{% endif %}>Accepted</option>
                         <option value="declined" {% if booking.status == 'declined' %}selected{% endif %}>Declined</option>
                     </select>
+                    {% endif %}
                 </td>
                 <td>
                     <select class="status-select" onchange="updateBookingStatus({{ booking.id }}, 'approval_status', this.value)">
@@ -88,13 +92,16 @@
                     </select>
                 </td>
                 <td>
-                    <select class="status-select" onchange="updateBookingStatus({{ booking.id }}, 'payout_status', this.value)">
-                        <option value="not_started" {% if booking.payout_status == 'not_started' %}selected{% endif %}>Not Started</option>
-                        <option value="scheduled_for_event" {% if booking.payout_status == 'scheduled_for_event' %}selected{% endif %}>Scheduled</option>
-                        <option value="paid" {% if booking.payout_status == 'paid' %}selected{% endif %}>Paid</option>
-                        <option value="pending_retry" {% if booking.payout_status == 'pending_retry' %}selected{% endif %}>Pending Retry</option>
-                        <option value="payout_failed" {% if booking.payout_status == 'payout_failed' %}selected{% endif %}>Failed</option>
-                    </select>
+                    <span class="payout-status payout-status-{{ booking.payout_status }}">
+                        {% if booking.payout_status == 'paid' %}Confirmed by M-Pesa
+                        {% elif booking.payout_status == 'processing' %}Awaiting M-Pesa result
+                        {% elif booking.payout_status == 'initiating' %}Requesting payout
+                        {% elif booking.payout_status == 'payout_review' %}Manual review required
+                        {% elif booking.payout_status == 'pending_retry' %}Retry available
+                        {% elif booking.payout_status == 'payout_failed' %}Safaricom reported failure
+                        {% elif booking.payout_status == 'scheduled_for_event' %}Scheduled
+                        {% else %}{{ booking.payout_status | replace('_', ' ') | title }}{% endif %}
+                    </span>
                 </td>
                 <td>
                     {% if booking.event_start_date %}
@@ -150,11 +157,12 @@ function updateBookingStatus(bookingId, field, value) {
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({[field]: value})
     })
-    .then(response => response.json())
-    .then(result => {
-        if (result.success) {
-            showToast('Booking updated successfully', 'success');
+    .then(response => response.json().then(result => ({response: response, result: result})))
+    .then(({response, result}) => {
+        if (!response.ok || !result.success) {
+            throw new Error(result.message || 'Booking update was rejected');
         }
+        showToast('Booking updated successfully', 'success');
     })
     .catch(error => {
         showToast('Error updating booking: ' + error, 'error');

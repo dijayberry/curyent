@@ -11,8 +11,9 @@ Booking lifecycle:
 """
 import sqlite3
 import os
-from datetime import datetime, timedelta
-from decimal import Decimal, InvalidOperation
+import uuid
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from flask import Blueprint, render_template, jsonify, request, session
 
 # Booking database file path (separate from curyent.db)
@@ -31,6 +32,7 @@ import templates.notifications.noti as noti_module
 import templates.book.mpesa as mpesa_module
 
 book_bp = Blueprint('book', __name__)
+EVENT_TIMEZONE = timezone(timedelta(hours=3))
 
 
 def get_book_db():
@@ -45,11 +47,119 @@ ROLE_RATE_MAP = {
     'dj': ('dj_equipment', 'total_per_event'),
     'photographer': ('photographer_profiles', 'daily_rate'),
     'caterer': ('caterer_profiles', 'daily_rate'),
-    'venue': ('venue_profiles', 'daily_rate'),
-    'event': ('venue_profiles', 'daily_rate'),
-    'tent': ('tent_profiles', 'daily_rate'),
-    'tents': ('tent_profiles', 'daily_rate'),
+    'venue': ('event_venues', 'daily_rate'),
+    'event': ('event_venues', 'daily_rate'),
+    'tent': ('tent_inventory', 'daily_rate'),
+    'tents': ('tent_inventory', 'daily_rate'),
 }
+CANONICAL_PROVIDER_ROLES = {
+    'dj': 'dj',
+    'photographer': 'photographer',
+    'caterer': 'caterer',
+    'venue': 'venue',
+    'event': 'venue',
+    'tent': 'tent',
+    'tents': 'tent',
+}
+
+
+def get_event_day_count(event_start_date, event_end_date=None):
+    """Return inclusive event days, treating a missing end date as a one-day event."""
+    try:
+        start = date.fromisoformat(str(event_start_date))
+        end = date.fromisoformat(str(event_end_date)) if event_end_date else start
+    except (TypeError, ValueError):
+        raise ValueError('Enter valid event dates in YYYY-MM-DD format.')
+
+    if end < start:
+        raise ValueError('Event end date cannot be before the start date.')
+    return (end - start).days + 1
+
+
+def round_kes(amount):
+    """Round a non-negative KES amount to the whole shillings accepted by Daraja."""
+    return amount.quantize(Decimal('1'), rounding=ROUND_HALF_UP)
+
+
+def get_billable_days(booked_role, event_start_date, event_end_date=None):
+    """DJs charge per event; other provider categories charge per event day."""
+    canonical_role = CANONICAL_PROVIDER_ROLES.get(str(booked_role or '').strip().lower())
+    if not canonical_role:
+        raise ValueError('Select a valid provider role.')
+    if canonical_role == 'dj':
+        get_event_day_count(event_start_date, event_end_date)
+        return 1
+    return get_event_day_count(event_start_date, event_end_date)
+
+
+def get_provider_rate(provider_id, booked_role):
+    """Read a provider's current unit rate from their role-specific profile."""
+    role = str(booked_role or '').strip().lower()
+    canonical_role = CANONICAL_PROVIDER_ROLES.get(role)
+    rate_mapping = ROLE_RATE_MAP.get(role)
+    if not canonical_role or not rate_mapping:
+        return None
+
+    table_name, rate_column = rate_mapping
+    conn = main_db.get_db()
+    try:
+        row = conn.execute(f'''
+            SELECT u.role, p.{rate_column} AS unit_rate
+            FROM users u
+            JOIN {table_name} p ON p.user_id = u.id
+            WHERE u.id = ?
+        ''', (provider_id,)).fetchone()
+    finally:
+        conn.close()
+
+    if not row or CANONICAL_PROVIDER_ROLES.get(str(row['role']).lower()) != canonical_role:
+        return None
+    try:
+        rate = Decimal(str(row['unit_rate']))
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+    if not rate.is_finite() or rate <= 0:
+        return None
+    return rate
+
+
+def get_booking_payout_amount(booking):
+    """Calculate provider payout using the billable-day snapshot stored with the booking."""
+    try:
+        unit_rate = Decimal(str(booking['daily_rate']))
+        billable_days = int(booking['billable_days'] or 1)
+    except (InvalidOperation, TypeError, ValueError, KeyError):
+        return 0
+    if not unit_rate.is_finite() or unit_rate <= 0 or billable_days < 1:
+        return 0
+    return float(round_kes(unit_rate * billable_days))
+
+
+def get_event_end_datetime(booking):
+    """Return the event end in East Africa Time when its end time is known."""
+    event_end_date = booking['event_end_date']
+    if not event_end_date:
+        return None
+
+    event_end_text = str(event_end_date)
+    try:
+        event_end = datetime.fromisoformat(event_end_text)
+    except ValueError:
+        return None
+
+    if len(event_end_text) <= 10:
+        end_time = booking['end_time']
+        if not end_time:
+            return None
+        try:
+            parsed_time = datetime.strptime(str(end_time), '%H:%M').time()
+        except ValueError:
+            return None
+        event_end = datetime.combine(event_end.date(), parsed_time)
+
+    if event_end.tzinfo is None:
+        return event_end.replace(tzinfo=EVENT_TIMEZONE)
+    return event_end.astimezone(EVENT_TIMEZONE)
 
 
 def apply_popularity_bonus(provider_id, booked_role):
@@ -201,6 +311,7 @@ def init_book_db():
             booked_id INTEGER NOT NULL,
             booked_role TEXT NOT NULL,
             daily_rate REAL NOT NULL,
+            billable_days INTEGER NOT NULL DEFAULT 1,
             charging_fee REAL NOT NULL,
             total_amount REAL NOT NULL,
             status TEXT DEFAULT 'pending',
@@ -228,6 +339,25 @@ def init_book_db():
             mpesa_receipt_number TEXT,
             callback_amount INTEGER,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (booking_id) REFERENCES bookings(id)
+        )
+    ''')
+
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS mpesa_b2c_payouts (
+            payout_id TEXT PRIMARY KEY,
+            booking_id INTEGER NOT NULL,
+            conversation_id TEXT UNIQUE,
+            originator_conversation_id TEXT UNIQUE,
+            expected_amount INTEGER NOT NULL,
+            recipient_phone TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'initiating',
+            result_code INTEGER,
+            result_description TEXT,
+            callback_amount INTEGER,
+            transaction_id TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (booking_id) REFERENCES bookings(id)
         )
     ''')
@@ -288,6 +418,7 @@ def init_book_db():
         ('discount_amount', 'REAL DEFAULT 0'),
         ('is_multi_booking', 'INTEGER DEFAULT 0'),
         ('multi_booking_group_id', 'INTEGER'),
+        ('billable_days', 'INTEGER NOT NULL DEFAULT 1'),
     ]
 
     # Get existing columns
@@ -344,6 +475,193 @@ def public_mpesa_result(payment_result):
     return {key: value for key, value in payment_result.items() if key not in private_fields}
 
 
+def initiate_booking_payout(booking_id, requester_id=None, scheduled=False):
+    """Start one provider payout and wait for its correlated M-Pesa result callback."""
+    conn = get_book_db()
+    try:
+        conn.execute('BEGIN IMMEDIATE')
+        booking = conn.execute('SELECT * FROM bookings WHERE id = ?', (booking_id,)).fetchone()
+        if not booking:
+            conn.rollback()
+            return {'success': False, 'message': 'Booking not found'}, 404
+
+        if not scheduled and booking['booked_id'] != requester_id:
+            conn.rollback()
+            return {'success': False, 'message': 'Only the booked provider can request this payout'}, 403
+
+        if booking['approval_status'] != 'approved':
+            conn.rollback()
+            return {'success': False, 'message': 'Service must be approved before payout'}, 400
+
+        if booking['payout_status'] == 'paid':
+            conn.rollback()
+            return {'success': False, 'message': 'Payout already confirmed'}, 409
+
+        if booking['payout_status'] in ('initiating', 'processing', 'payout_review'):
+            conn.rollback()
+            return {'success': False, 'message': 'A payout is already in progress or needs review'}, 409
+
+        eligible_statuses = ('scheduled_for_event', 'waiting_payout') if scheduled else (
+            'pending_retry', 'payout_failed'
+        )
+        if booking['payout_status'] not in eligible_statuses:
+            conn.rollback()
+            return {'success': False, 'message': 'Payout is not ready'}, 400
+
+        main_conn = main_db.get_db()
+        try:
+            provider = main_conn.execute(
+                'SELECT phone FROM users WHERE id = ?', (booking['booked_id'],)
+            ).fetchone()
+        finally:
+            main_conn.close()
+
+        provider_phone = provider['phone'] if provider and provider['phone'] else ''
+        if not provider_phone:
+            conn.rollback()
+            return {'success': False, 'message': 'The provider has no payout phone number'}, 400
+
+        payout_amount = int(get_booking_payout_amount(booking))
+        if payout_amount <= 0:
+            conn.rollback()
+            return {'success': False, 'message': 'Payout amount must be greater than zero'}, 400
+
+        payout_id = uuid.uuid4().hex
+        conn.execute('''
+            INSERT INTO mpesa_b2c_payouts (
+                payout_id, booking_id, expected_amount, recipient_phone, status
+            ) VALUES (?, ?, ?, ?, 'initiating')
+        ''', (payout_id, booking_id, payout_amount, provider_phone))
+        state_update = conn.execute('''
+            UPDATE bookings SET payout_status = 'initiating'
+            WHERE id = ? AND payout_status = ?
+        ''', (booking_id, booking['payout_status']))
+        if state_update.rowcount != 1:
+            conn.rollback()
+            return {'success': False, 'message': 'Payout state changed; refresh and try again'}, 409
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    celebration_title = booking['celebration_title'] or 'booking'
+    try:
+        payment_result = mpesa_module.initiate_b2c_payout(
+            recipient_phone=provider_phone,
+            amount=payout_amount,
+            occasion=f'Service payout for {celebration_title}',
+        )
+    except Exception:
+        payment_result = {
+            'success': False,
+            'uncertain': True,
+            'message': 'M-Pesa payout status is uncertain. Check the transaction status before retrying.',
+        }
+
+    has_request_ids = bool(
+        payment_result.get('conversation_id') and payment_result.get('originator_conversation_id')
+    )
+    if payment_result.get('success') and has_request_ids:
+        conn = get_book_db()
+        try:
+            conn.execute('BEGIN IMMEDIATE')
+            conn.execute('''
+                UPDATE mpesa_b2c_payouts
+                SET conversation_id = ?, originator_conversation_id = ?, status = 'processing',
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE payout_id = ? AND status = 'initiating'
+            ''', (
+                str(payment_result['conversation_id']),
+                str(payment_result['originator_conversation_id']),
+                payout_id,
+            ))
+            conn.execute('''
+                UPDATE bookings SET payout_status = 'processing'
+                WHERE id = ? AND payout_status = 'initiating'
+            ''', (booking_id,))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        return {
+            'success': True,
+            'message': 'M-Pesa accepted the payout request; awaiting Safaricom confirmation.',
+            'payout_status': 'processing',
+            'payout_amount': payout_amount,
+        }, 202
+
+    uncertain = bool(payment_result.get('uncertain'))
+    next_status = 'payout_review' if uncertain or payment_result.get('success') else 'pending_retry'
+    payout_record_status = 'uncertain' if next_status == 'payout_review' else 'request_failed'
+    conn = get_book_db()
+    try:
+        conn.execute('BEGIN IMMEDIATE')
+        conn.execute('''
+            UPDATE mpesa_b2c_payouts
+            SET status = ?, result_description = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE payout_id = ? AND status = 'initiating'
+        ''', (payout_record_status, str(payment_result.get('message', 'Payout request was not accepted')), payout_id))
+        conn.execute('''
+            UPDATE bookings SET payout_status = ?
+            WHERE id = ? AND payout_status = 'initiating'
+        ''', (next_status, booking_id))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    return {
+        'success': False,
+        'message': payment_result.get('message', 'M-Pesa did not accept the payout request.'),
+        'payout_status': next_status,
+    }, 502 if next_status == 'payout_review' else 503
+
+
+def mark_stale_payouts_for_review(stale_after_minutes=15):
+    """Move unresolved requests to manual review without risking an automatic duplicate."""
+    try:
+        stale_after_minutes = max(1, int(stale_after_minutes))
+    except (TypeError, ValueError):
+        stale_after_minutes = 15
+
+    conn = get_book_db()
+    try:
+        conn.execute('BEGIN IMMEDIATE')
+        stale_payouts = conn.execute('''
+            SELECT payout_id, booking_id
+            FROM mpesa_b2c_payouts
+            WHERE status IN ('initiating', 'processing')
+              AND created_at <= datetime('now', ?)
+        ''', (f'-{stale_after_minutes} minutes',)).fetchall()
+
+        for payout in stale_payouts:
+            conn.execute('''
+                UPDATE mpesa_b2c_payouts
+                SET status = 'timeout',
+                    result_description = 'No final Safaricom callback received; manual review required',
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE payout_id = ? AND status IN ('initiating', 'processing')
+            ''', (payout['payout_id'],))
+            conn.execute('''
+                UPDATE bookings SET payout_status = 'payout_review'
+                WHERE id = ? AND payout_status IN ('initiating', 'processing')
+            ''', (payout['booking_id'],))
+
+        conn.commit()
+        return len(stale_payouts)
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def can_book(booker_id, booked_id, booked_role):
     """
     Check if a user can book a person.
@@ -377,7 +695,9 @@ def can_book(booker_id, booked_id, booked_role):
     # A provider cannot book their own role (e.g., DJ cannot book DJ)
     provider_roles = ['dj', 'photographer', 'caterer', 'venue', 'event', 'tent', 'tents']
     role_display_map = {'dj': 'DJ', 'photographer': 'Photographer', 'caterer': 'Caterer', 'venue': 'Venue', 'event': 'Venue', 'tent': 'Tent', 'tents': 'Tent'}
-    if booker_role in provider_roles and booked_role == booker_role:
+    booker_canonical_role = CANONICAL_PROVIDER_ROLES.get(booker_role, booker_role)
+    booked_canonical_role = CANONICAL_PROVIDER_ROLES.get(booked_role, booked_role)
+    if booker_role in provider_roles and booked_canonical_role == booker_canonical_role:
         role_display = role_display_map.get(booker_role, booker_role.capitalize())
         return False, f"You cannot book another {role_display}"
 
@@ -396,11 +716,12 @@ def can_book(booker_id, booked_id, booked_role):
 
     # Check if this user has already booked someone with the same role with an active status
     cursor.execute('''
-        SELECT id FROM bookings
-        WHERE booker_id = ? AND booked_role = ? AND status IN ('pending', 'accepted')
-    ''', (booker_id, booked_role))
+        SELECT booked_role FROM bookings
+        WHERE booker_id = ? AND status IN ('pending', 'accepted')
+    ''', (booker_id,))
 
-    if cursor.fetchone():
+    if any(CANONICAL_PROVIDER_ROLES.get(row['booked_role'], row['booked_role']) == booked_canonical_role
+           for row in cursor.fetchall()):
         conn.close()
         return False, "You have already booked someone with this role"
 
@@ -490,6 +811,8 @@ def get_user_bookings(user_id):
         ORDER BY b.created_at DESC
     ''', (user_id,))
     bookings = [dict(row) for row in cursor.fetchall()]
+    for booking in bookings:
+        booking['payout_amount'] = get_booking_payout_amount(booking)
     conn.close()
     return bookings
 
@@ -506,6 +829,8 @@ def get_received_bookings(user_id):
         ORDER BY b.created_at DESC
     ''', (user_id,))
     bookings = [dict(row) for row in cursor.fetchall()]
+    for booking in bookings:
+        booking['payout_amount'] = get_booking_payout_amount(booking)
     conn.close()
     return bookings
 
@@ -589,26 +914,39 @@ def create_booking():
     if not user_id:
         return jsonify({'success': False, 'message': 'Please log in'}), 401
 
-    data = request.get_json()
-    booked_id = data.get('booked_id')
-    booked_role = data.get('booked_role')
-    daily_rate = data.get('daily_rate')
-    event_start_date = data.get('event_start_date')
-    event_end_date = data.get('event_end_date')
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'message': 'Invalid booking details.'}), 400
+    try:
+        booked_id = int(data.get('booked_id'))
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'message': 'Select a valid provider.'}), 400
+    booked_role = str(data.get('booked_role') or '').strip().lower()
+    event_start_date = str(data.get('event_start_date') or '').strip()
+    event_end_date = str(data.get('event_end_date') or '').strip() or None
 
     # Celebration details
-    celebration_type = data.get('celebration_type', '').strip()
-    celebration_title = data.get('celebration_title', '').strip()
-    venue_location = data.get('venue_location', '').strip()
-    start_time = data.get('start_time', '').strip()
-    end_time = data.get('end_time', '').strip()
+    celebration_type = str(data.get('celebration_type') or '').strip()
+    celebration_title = str(data.get('celebration_title') or '').strip()
+    venue_location = str(data.get('venue_location') or '').strip()
+    start_time = str(data.get('start_time') or '').strip()
+    end_time = str(data.get('end_time') or '').strip()
     attendees_count = data.get('attendees_count')
 
-    if not all([booked_id, booked_role, daily_rate]):
+    if not booked_id or not booked_role:
         return jsonify({'success': False, 'message': 'Missing required fields'}), 400
 
     if not event_start_date:
         return jsonify({'success': False, 'message': 'Event start date is required'}), 400
+
+    try:
+        billable_days = get_billable_days(booked_role, event_start_date, event_end_date)
+    except ValueError as error:
+        return jsonify({'success': False, 'message': str(error)}), 400
+
+    provider_rate = get_provider_rate(booked_id, booked_role)
+    if provider_rate is None:
+        return jsonify({'success': False, 'message': 'This provider or their saved rate is unavailable.'}), 404
 
     if not celebration_type:
         return jsonify({'success': False, 'message': 'Celebration type is required'}), 400
@@ -622,21 +960,27 @@ def create_booking():
     if not start_time or not end_time:
         return jsonify({'success': False, 'message': 'Event start and end time are required'}), 400
 
-    if not attendees_count or int(attendees_count) <= 0:
+    try:
+        attendees_count = int(attendees_count)
+    except (TypeError, ValueError):
+        attendees_count = 0
+    if attendees_count <= 0:
         return jsonify({'success': False, 'message': 'Number of attendees is required'}), 400
+
+    if end_time <= start_time:
+        return jsonify({'success': False, 'message': 'Event end time must be after the start time.'}), 400
 
     # Check booking constraints
     allowed, reason = can_book(user_id, booked_id, booked_role)
     if not allowed:
         return jsonify({'success': False, 'message': reason}), 400
 
-    # Calculate charges: total = daily_rate * 1.8
-    # For DJs: 1.8x is the total per event
-    # For others: 1.8x is the daily rate
-    # The charging fee (platform fee) is 0.8x, the remaining 1.0x goes to the booked user
-    daily_rate = float(daily_rate)
-    charging_fee = daily_rate * 0.8  # 0.8x is the platform fee
-    original_total = daily_rate * 1.8  # total = 1.8 * daily_rate
+    # The booking keeps the profile's unit rate, while charges and payouts use billable days.
+    daily_rate = float(provider_rate)
+    provider_service_total = provider_rate * billable_days
+    provider_payout = round_kes(provider_service_total)
+    original_total = float(round_kes(provider_service_total * Decimal('1.8')))
+    charging_fee = float(Decimal(str(original_total)) - provider_payout)
 
     # Check if the booker is a service provider (DJ, venue, photographer, tent, caterer)
     # Providers get 5% off when they book any other role
@@ -670,14 +1014,14 @@ def create_booking():
     # Apply provider discount (5% off for service providers booking other roles)
     if is_provider:
         discount_percentage = 5.0
-        discount_amount = original_total * (discount_percentage / 100)
+        discount_amount = float(round_kes(Decimal(str(original_total)) * Decimal('0.05')))
         total_amount = original_total - discount_amount
         discount_type = 'provider'
 
     # Apply loyalty discount (5% off on every 5th booking) if not already discounted
     if is_fifth_booking and not is_provider:
         discount_percentage = 5.0
-        discount_amount = original_total * (discount_percentage / 100)
+        discount_amount = float(round_kes(Decimal(str(original_total)) * Decimal('0.05')))
         total_amount = original_total - discount_amount
         discount_type = 'loyalty'
     elif is_fifth_booking and is_provider:
@@ -685,14 +1029,14 @@ def create_booking():
         discount_type = 'provider+loyalty'
 
     cursor.execute('''
-        INSERT INTO bookings (booker_id, booked_id, booked_role, daily_rate, charging_fee, total_amount, status,
+        INSERT INTO bookings (booker_id, booked_id, booked_role, daily_rate, billable_days, charging_fee, total_amount, status,
                               event_start_date, event_end_date, celebration_type, celebration_title,
                               venue_location, start_time, end_time, attendees_count,
                               discount_percentage, discount_amount, is_multi_booking)
-        VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ''', (user_id, booked_id, booked_role, daily_rate, charging_fee, total_amount,
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ''', (user_id, booked_id, booked_role, daily_rate, billable_days, charging_fee, total_amount,
           event_start_date, event_end_date, celebration_type, celebration_title,
-          venue_location, start_time, end_time, int(attendees_count),
+          venue_location, start_time, end_time, attendees_count,
           discount_percentage, discount_amount, 0))
     conn.commit()
     booking_id = cursor.lastrowid
@@ -835,25 +1179,33 @@ def create_multi_booking():
     if not user_id:
         return jsonify({'success': False, 'message': 'Please log in'}), 401
 
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'message': 'Invalid booking details.'}), 400
     providers = data.get('providers', [])
+    if not isinstance(providers, list):
+        return jsonify({'success': False, 'message': 'Select valid providers.'}), 400
     
     if not providers or len(providers) < 2:
         return jsonify({'success': False, 'message': 'Select at least 2 people for a multi-booking discount'}), 400
 
     # Event details
-    event_start_date = data.get('event_start_date')
-    event_end_date = data.get('event_end_date')
-    celebration_type = data.get('celebration_type', '').strip()
-    celebration_title = data.get('celebration_title', '').strip()
-    venue_location = data.get('venue_location', '').strip()
-    start_time = data.get('start_time', '').strip()
-    end_time = data.get('end_time', '').strip()
+    event_start_date = str(data.get('event_start_date') or '').strip()
+    event_end_date = str(data.get('event_end_date') or '').strip() or None
+    celebration_type = str(data.get('celebration_type') or '').strip()
+    celebration_title = str(data.get('celebration_title') or '').strip()
+    venue_location = str(data.get('venue_location') or '').strip()
+    start_time = str(data.get('start_time') or '').strip()
+    end_time = str(data.get('end_time') or '').strip()
     attendees_count = data.get('attendees_count')
 
     # Validate required fields
     if not event_start_date:
         return jsonify({'success': False, 'message': 'Event start date is required'}), 400
+    try:
+        get_event_day_count(event_start_date, event_end_date)
+    except ValueError as error:
+        return jsonify({'success': False, 'message': str(error)}), 400
     if not celebration_type:
         return jsonify({'success': False, 'message': 'Celebration type is required'}), 400
     if not celebration_title:
@@ -862,24 +1214,43 @@ def create_multi_booking():
         return jsonify({'success': False, 'message': 'Venue location is required'}), 400
     if not start_time or not end_time:
         return jsonify({'success': False, 'message': 'Event start and end time are required'}), 400
-    if not attendees_count or int(attendees_count) <= 0:
+    try:
+        attendees_count = int(attendees_count)
+    except (TypeError, ValueError):
+        attendees_count = 0
+    if attendees_count <= 0:
         return jsonify({'success': False, 'message': 'Number of attendees is required'}), 400
 
+    if end_time <= start_time:
+        return jsonify({'success': False, 'message': 'Event end time must be after the start time.'}), 400
+
     # Check for duplicate roles — each role can only be booked once
-    roles = [p.get('booked_role') for p in providers]
+    roles = [CANONICAL_PROVIDER_ROLES.get(str(p.get('booked_role') or '').strip().lower()) for p in providers if isinstance(p, dict)]
+    if len(roles) != len(providers) or any(role is None for role in roles):
+        return jsonify({'success': False, 'message': 'Select valid providers.'}), 400
     if len(roles) != len(set(roles)):
         return jsonify({'success': False, 'message': 'You cannot book the same role twice'}), 400
 
-    # Validate each provider
-    for p in providers:
-        if not all([p.get('booked_id'), p.get('booked_role'), p.get('daily_rate')]):
+    # Validate each provider and load authoritative rates from their saved profiles.
+    validated_providers = []
+    for provider in providers:
+        try:
+            provider_id = int(provider.get('booked_id'))
+        except (TypeError, ValueError):
+            return jsonify({'success': False, 'message': 'Select a valid provider.'}), 400
+        booked_role = str(provider.get('booked_role') or '').strip().lower()
+        provider_rate = get_provider_rate(provider_id, booked_role)
+        if not provider_id or provider_rate is None:
             return jsonify({'success': False, 'message': 'Missing required fields for a provider'}), 400
-
-    # Check booking constraints for each provider
-    for p in providers:
-        allowed, reason = can_book(user_id, p['booked_id'], p['booked_role'])
+        allowed, reason = can_book(user_id, provider_id, booked_role)
         if not allowed:
-            return jsonify({'success': False, 'message': f"{p['booked_role'].capitalize()}: {reason}"}), 400
+            return jsonify({'success': False, 'message': f"{booked_role.capitalize()}: {reason}"}), 400
+        validated_providers.append({
+            'booked_id': provider_id,
+            'booked_role': booked_role,
+            'unit_rate': provider_rate,
+        })
+    providers = validated_providers
 
     # Calculate discount: 10% off each booking when booking 2+ roles
     # Bonus: if exactly 5 roles are booked, the 5th booking gets an additional 5% discount
@@ -910,19 +1281,24 @@ def create_multi_booking():
         pass
 
     for idx, p in enumerate(providers):
-        daily_rate = float(p['daily_rate'])
-        charging_fee = daily_rate * 0.8
-        original_total = daily_rate * 1.8
+        daily_rate = float(p['unit_rate'])
+        billable_days = get_billable_days(p['booked_role'], event_start_date, event_end_date)
+        provider_service_total = p['unit_rate'] * billable_days
+        provider_payout = round_kes(provider_service_total)
+        original_total = float(round_kes(provider_service_total * Decimal('1.8')))
+        charging_fee = float(Decimal(str(original_total)) - provider_payout)
 
         # Apply base 10% discount
-        discount_amount = original_total * (base_discount_percentage / 100)
+        discount_amount = float(round_kes(Decimal(str(original_total)) * Decimal('0.10')))
 
         # Apply extra 5% discount on the 5th booking (index 4) when all 5 roles are booked
         fifth_bonus = 0.0
         effective_discount_percentage = base_discount_percentage
         if is_five_booking and idx == 4:
             # Additional 5% off the already-discounted price
-            fifth_bonus = (original_total - discount_amount) * (fifth_bonus_discount / 100)
+            fifth_bonus = float(round_kes(
+                Decimal(str(original_total - discount_amount)) * Decimal('0.05')
+            ))
             discount_amount += fifth_bonus
             effective_discount_percentage = base_discount_percentage + 5.0
 
@@ -934,23 +1310,24 @@ def create_multi_booking():
         if idx == 4 and is_five_booking:
             fifth_booking_discount = fifth_bonus
 
-        # 18 columns: booker_id, booked_id, booked_role, daily_rate, charging_fee, total_amount, status,
+        # 19 columns: booker_id, booked_id, booked_role, daily_rate, billable_days, charging_fee, total_amount, status,
         # event_start_date, event_end_date, celebration_type, celebration_title, venue_location,
         # start_time, end_time, attendees_count, discount_percentage, discount_amount, is_multi_booking
         cursor.execute('''
             INSERT INTO bookings (
-                booker_id, booked_id, booked_role, daily_rate, charging_fee, total_amount, status,
+                booker_id, booked_id, booked_role, daily_rate, billable_days, charging_fee, total_amount, status,
                 event_start_date, event_end_date, celebration_type, celebration_title,
                 venue_location, start_time, end_time, attendees_count,
                 discount_percentage, discount_amount, is_multi_booking
             ) VALUES (
-                ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
             )
         ''', (
             user_id,                          # booker_id
             p['booked_id'],                   # booked_id
             p['booked_role'],                 # booked_role
             daily_rate,                       # daily_rate
+            billable_days,                    # billable_days
             charging_fee,                     # charging_fee
             final_total,                      # total_amount
             event_start_date,                 # event_start_date
@@ -1435,14 +1812,14 @@ def send_payment_approved_notification(booking):
         booker_username = booker_row['username'] if booker_row else 'the booker'
 
         message_body = (
-            f'CURYENT - Payment Received!\n\n'
+            f'CURYENT - Client Payment Confirmed\n\n'
             f'Hi {provider_username},\n\n'
-            f'{booker_username} has completed payment for your service.\n'
+            f'{booker_username} has completed the client payment for your service.\n'
             f'Celebration: {booking["celebration_title"] or "Event"}\n'
             f'Event Date: {booking["event_start_date"] or "Not set"}\n'
-            f'Amount: KES {booking["total_amount"]:.0f}\n\n'
-            f'Please perform your service on the event day.\n'
-            f'You will be paid after the booker confirms service delivery.'
+            f'Client charge: KES {booking["total_amount"]:.0f}\n'
+            f'Your provider payout: KES {get_booking_payout_amount(booking):.0f}\n\n'
+            f'Please perform your service on the event day. Your payout will be processed after the booker confirms service delivery.'
         )
 
         # Send via unified WhatsApp helper
@@ -1476,7 +1853,7 @@ def send_payout_notification(booking):
         message_body = (
             f'CURYENT - Payment Received\n\n'
             f'Your service has been approved and payment has been processed!\n'
-            f'Amount: KES {booking["daily_rate"]:.0f}\n'
+            f'Amount: KES {get_booking_payout_amount(booking):.0f}\n'
             f'Thank you for your service on CURYENT.'
         )
 
@@ -1649,7 +2026,7 @@ def confirm_service_delivery(booking_id):
         conn.commit()
 
         # Calculate payout time (2 hours before event end)
-        payout_amount = booking['daily_rate']
+        payout_amount = get_booking_payout_amount(booking)
         estimated_payout_time = None
         if booking['event_end_date']:
             try:
@@ -1818,7 +2195,7 @@ def scheduler_check_delivery():
 def approve_service(booking_id):
     """
     The booked person approves that they delivered the service.
-    After approval, a 30-60 minute timer starts before payout.
+    After approval, payout is scheduled for two hours before event end.
     """
     user_id = session.get('user_id')
     if not user_id:
@@ -1843,12 +2220,14 @@ def approve_service(booking_id):
         return jsonify({'success': False, 'message': 'No pending approval request'}), 400
 
     now = datetime.now().isoformat()
+    event_end = get_event_end_datetime(booking)
+    next_payout_status = 'scheduled_for_event' if event_end else 'payout_review'
 
-    # Update booking to approved — payout will be scheduled for 2 hours before event end
+    # Do not advertise a scheduled payout when its event end time is missing.
     cursor.execute('''
         UPDATE bookings SET approval_status = ?, approved_at = ?, payout_status = ?
         WHERE id = ?
-    ''', ('approved', now, 'scheduled_for_event', booking_id))
+    ''', ('approved', now, next_payout_status, booking_id))
 
     # Update approval record
     cursor.execute('''
@@ -1859,16 +2238,19 @@ def approve_service(booking_id):
     conn.commit()
 
     # Calculate payout time (2 hours before event end)
-    payout_amount = booking['daily_rate']  # The booked person receives 1.0x the daily rate
-    estimated_payout_time = None
-    if booking['event_end_date']:
-        estimated_payout_time = datetime.fromisoformat(booking['event_end_date']) - timedelta(hours=2)
+    payout_amount = get_booking_payout_amount(booking)
+    estimated_payout_time = event_end - timedelta(hours=2) if event_end else None
+    message = (
+        'Service approved! Payout is scheduled for 2 hours before the event end time.'
+        if estimated_payout_time else
+        'Service approved, but the event end date and time are missing. Payout needs manual review.'
+    )
 
     conn.close()
 
     return jsonify({
         'success': True,
-        'message': 'Service approved! Payout will be processed 2 hours before the event end time.',
+        'message': message,
         'payout_amount': payout_amount,
         'estimated_payout_time': estimated_payout_time.strftime('%Y-%m-%d %H:%M') if estimated_payout_time else None
     })
@@ -1940,99 +2322,13 @@ def reject_service(booking_id):
 
 @book_bp.route('/api/booking/<int:booking_id>/process-payout', methods=['POST'])
 def process_payout(booking_id):
-    """
-    Manually trigger the payout to the booked person.
-    Payout is normally automated 2 hours before the event end time by the scheduler.
-    This endpoint allows manual override when needed.
-    """
+    """Allow the booked provider to request a payout after service approval."""
     user_id = session.get('user_id')
     if not user_id:
         return jsonify({'success': False, 'message': 'Please log in'}), 401
 
-    conn = get_book_db()
-    cursor = conn.cursor()
-    cursor.execute('SELECT * FROM bookings WHERE id = ?', (booking_id,))
-    booking = cursor.fetchone()
-
-    if not booking:
-        conn.close()
-        return jsonify({'success': False, 'message': 'Booking not found'}), 404
-
-    # Check payout eligibility
-    if booking['approval_status'] != 'approved':
-        conn.close()
-        return jsonify({'success': False, 'message': 'Service must be approved before payout'}), 400
-
-    if booking['payout_status'] == 'paid':
-        conn.close()
-        return jsonify({'success': False, 'message': 'Payout already processed'}), 400
-
-    if booking['payout_status'] not in ('scheduled_for_event', 'waiting_payout'):
-        conn.close()
-        return jsonify({'success': False, 'message': 'Payout not ready'}), 400
-
-    now = datetime.now().isoformat()
-
-    # Get provider's phone number for M-Pesa B2C payout
-    provider_phone = ''
-    try:
-        main_conn2 = main_db.get_db()
-        main_cursor2 = main_conn2.cursor()
-        main_cursor2.execute('SELECT phone FROM users WHERE id = ?', (booking['booked_id'],))
-        provider_row = main_cursor2.fetchone()
-        main_conn2.close()
-        if provider_row:
-            provider_phone = provider_row['phone'] or ''
-    except Exception:
-        pass
-
-    # Initiate M-Pesa B2C payout
-    payout_amount = booking['daily_rate']  # 1.0x goes to the booked person
-    mpesa_payout_result = {'success': True, 'message': 'Payout not initiated', 'simulated': True}
-    if provider_phone:
-        celebration_title = booking['celebration_title'] if booking['celebration_title'] else 'booking'
-        mpesa_payout_result = mpesa_module.initiate_b2c_payout(
-            recipient_phone=provider_phone,
-            amount=payout_amount,
-            occasion=f'Service payout for {celebration_title}'
-        )
-
-    # Update booking payout status
-    cursor.execute('''
-        UPDATE bookings SET payout_status = ?, payout_at = ?
-        WHERE id = ?
-    ''', ('paid', now, booking_id))
-    conn.commit()
-
-    # Check and apply popularity bonus (0.02% rate increase per booking above 10)
-    bonus_info = apply_popularity_bonus(booking['booked_id'], booking['booked_role'])
-
-    # Convert Row to dict for notification (sqlite3.Row doesn't support item assignment)
-    booking_dict = dict(booking)
-    booking_dict['payout_status'] = 'paid'
-    booking_dict['payout_at'] = now
-    notification_result = send_payout_notification(booking_dict)
-
-    conn.close()
-
-    response = {
-        'success': True,
-        'message': 'Payout processed successfully',
-        'payout_amount': payout_amount,
-        'notification': notification_result.get('message', ''),
-        'mpesa_payout': mpesa_payout_result
-    }
-
-    if bonus_info:
-        response['bonus_applied'] = True
-        response['bonus_message'] = (
-            f'Popularity bonus! Your rate increased by {bonus_info["bonus_percentage"]:.2f}% '
-            f'(KES {bonus_info["old_rate"]:.0f} → KES {bonus_info["new_rate"]:.0f}) '
-            f'after {bonus_info["paid_count"]} paid bookings.'
-        )
-        response['bonus_info'] = bonus_info
-
-    return jsonify(response)
+    response, status_code = initiate_booking_payout(booking_id, requester_id=user_id)
+    return jsonify(response), status_code
 
 
 @book_bp.route('/api/booking/<int:booking_id>/status', methods=['GET'])
@@ -2228,31 +2524,153 @@ def mpesa_stk_callback():
 
 @book_bp.route('/api/mpesa/callback/b2c/result', methods=['POST'])
 def mpesa_b2c_result_callback():
-    """Handle B2C result callback from M-Pesa after payout."""
+    """Apply a B2C result only to its matching, still-processing payout."""
     data = request.get_json(silent=True)
-    if not data:
-        return jsonify({'message': 'No data received'}), 400
+    result = mpesa_module.handle_b2c_result_callback(data)
+    if not result.get('valid'):
+        return jsonify({'message': result.get('message', 'Invalid B2C callback')}), 400
 
-    result_code = data.get('ResultCode', -1)
-    result_desc = data.get('ResultDesc', '')
-    recipient = data.get('RecipientNumber', '')
-    amount = data.get('Amount', 0)
+    conn = get_book_db()
+    try:
+        conn.execute('BEGIN IMMEDIATE')
+        payout = conn.execute('''
+            SELECT p.*, b.id AS booking_record_id, b.booked_id, b.booked_role,
+                   b.payout_status AS booking_payout_status, b.celebration_title,
+                   b.daily_rate, b.billable_days
+            FROM mpesa_b2c_payouts p
+            JOIN bookings b ON b.id = p.booking_id
+            WHERE p.conversation_id = ? AND p.originator_conversation_id = ?
+        ''', (result['conversation_id'], result['originator_conversation_id'])).fetchone()
 
-    if result_code == 0:
-        print(f'[M-Pesa B2C Callback] Payout successful: KES {amount} to {recipient}')
-    else:
-        print(f'[M-Pesa B2C Callback] Payout failed: {result_desc} (KES {amount} to {recipient})')
+        eligible_payout_states = ('processing', 'timeout')
+        eligible_booking_states = ('processing', 'payout_review')
+        if (
+            not payout
+            or payout['status'] not in eligible_payout_states
+            or payout['booking_payout_status'] not in eligible_booking_states
+        ):
+            conn.rollback()
+            return jsonify({'ResultCode': 0, 'ResultDesc': 'Callback received'}), 200
 
-    return jsonify({'message': 'Callback received'}), 200
+        result_description = result['result_desc'][:500]
+        if not result['success']:
+            conn.execute('''
+                UPDATE mpesa_b2c_payouts
+                SET status = 'failed', result_code = ?, result_description = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE payout_id = ? AND status IN ('processing', 'timeout')
+            ''', (result['result_code'], result_description, payout['payout_id']))
+            conn.execute('''
+                UPDATE bookings SET payout_status = 'payout_failed'
+                WHERE id = ? AND payout_status IN ('processing', 'payout_review')
+            ''', (payout['booking_id'],))
+            conn.commit()
+            return jsonify({'ResultCode': 0, 'ResultDesc': 'Callback received'}), 200
+
+        try:
+            callback_decimal = Decimal(str(result['amount']))
+            if not callback_decimal.is_finite() or callback_decimal != callback_decimal.to_integral_value():
+                raise InvalidOperation
+            callback_amount = int(callback_decimal)
+        except (InvalidOperation, TypeError, ValueError):
+            callback_amount = None
+
+        receipt_number = result['receipt_number']
+        if callback_amount != payout['expected_amount'] or not receipt_number:
+            conn.execute('''
+                UPDATE mpesa_b2c_payouts
+                SET status = 'amount_mismatch', result_code = ?, result_description = ?,
+                    callback_amount = ?, transaction_id = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE payout_id = ? AND status IN ('processing', 'timeout')
+            ''', (
+                result['result_code'], result_description, callback_amount,
+                result['transaction_id'] or None, payout['payout_id'],
+            ))
+            conn.execute('''
+                UPDATE bookings SET payout_status = 'payout_review'
+                WHERE id = ? AND payout_status IN ('processing', 'payout_review')
+            ''', (payout['booking_id'],))
+            conn.commit()
+            return jsonify({'ResultCode': 0, 'ResultDesc': 'Callback received'}), 200
+
+        payout_update = conn.execute('''
+            UPDATE mpesa_b2c_payouts
+            SET status = 'paid', result_code = ?, result_description = ?, callback_amount = ?,
+                transaction_id = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE payout_id = ? AND status IN ('processing', 'timeout')
+        ''', (
+            result['result_code'], result_description, callback_amount,
+            result['transaction_id'] or receipt_number, payout['payout_id'],
+        ))
+        booking_update = conn.execute('''
+            UPDATE bookings SET payout_status = 'paid', payout_at = ?
+            WHERE id = ? AND payout_status IN ('processing', 'payout_review')
+        ''', (datetime.now().isoformat(), payout['booking_id']))
+        if payout_update.rowcount != 1 or booking_update.rowcount != 1:
+            conn.rollback()
+            return jsonify({'ResultCode': 0, 'ResultDesc': 'Callback received'}), 200
+        conn.commit()
+        booking = dict(payout)
+        booking['id'] = payout['booking_record_id']
+        booking['payout_status'] = 'paid'
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    try:
+        noti_module.create_notification(
+            user_id=booking['booked_id'],
+            title='Payout confirmed',
+            message=f'Your provider payout of KES {callback_amount:.0f} has been confirmed by M-Pesa.',
+            notification_type='payout',
+            related_item_id=booking['id'],
+            priority='high',
+            action_url=f'/bookings?tab=received&id={booking["id"]}',
+            action_label='View Details'
+        )
+    except Exception:
+        pass
+    try:
+        apply_popularity_bonus(booking['booked_id'], booking['booked_role'])
+    except Exception:
+        pass
+    send_payout_notification(booking)
+    return jsonify({'ResultCode': 0, 'ResultDesc': 'Callback received'}), 200
 
 
 @book_bp.route('/api/mpesa/callback/b2c/timeout', methods=['POST'])
 def mpesa_b2c_timeout_callback():
-    """Handle B2C timeout callback from M-Pesa."""
+    """Mark a correlated payout timeout for manual review to avoid duplicate transfers."""
     data = request.get_json(silent=True)
-    if data:
-        recipient = data.get('RecipientNumber', '')
-        amount = data.get('Amount', 0)
-        print(f'[M-Pesa B2C Timeout] Payout timed out: KES {amount} to {recipient}')
+    result = mpesa_module.handle_b2c_timeout_callback(data)
+    if not result.get('valid'):
+        return jsonify({'message': result.get('message', 'Invalid timeout callback')}), 400
 
-    return jsonify({'message': 'Timeout callback received'}), 200
+    conn = get_book_db()
+    try:
+        conn.execute('BEGIN IMMEDIATE')
+        payout = conn.execute('''
+            SELECT payout_id, booking_id FROM mpesa_b2c_payouts
+            WHERE conversation_id = ? AND originator_conversation_id = ? AND status = 'processing'
+        ''', (result['conversation_id'], result['originator_conversation_id'])).fetchone()
+        if payout:
+            conn.execute('''
+                UPDATE mpesa_b2c_payouts
+                SET status = 'timeout', result_description = 'Safaricom payout callback timed out',
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE payout_id = ? AND status = 'processing'
+            ''', (payout['payout_id'],))
+            conn.execute('''
+                UPDATE bookings SET payout_status = 'payout_review'
+                WHERE id = ? AND payout_status = 'processing'
+            ''', (payout['booking_id'],))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    return jsonify({'ResultCode': 0, 'ResultDesc': 'Timeout callback received'}), 200

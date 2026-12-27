@@ -303,6 +303,29 @@
     margin: 0;
 }
 
+.terms-modal-tools {
+    display: flex;
+    gap: 10px;
+    padding: 12px 24px 0;
+}
+
+.terms-modal-tools button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 13px;
+    border: 1px solid rgba(201, 160, 255, 0.35);
+    border-radius: 8px;
+    background: rgba(109, 40, 217, 0.18);
+    color: #e8d8ff;
+    font: inherit;
+    cursor: pointer;
+}
+
+.terms-modal-tools button:hover {
+    background: rgba(109, 40, 217, 0.38);
+}
+
 .terms-modal-close {
     background: none;
     border: none;
@@ -349,10 +372,79 @@
     margin: 0 0 12px;
 }
 
+.terms-last-updated,
+.terms-introduction,
+.terms-legal-review-note {
+    border-left: 3px solid rgba(201, 160, 255, 0.45);
+    padding-left: 12px;
+}
+
+.terms-last-updated {
+    color: #e8d8ff;
+}
+
+.terms-flow-figure {
+    margin: 22px 0;
+    padding: 16px;
+    border: 1px solid rgba(201, 160, 255, 0.25);
+    border-radius: 12px;
+    background: rgba(109, 40, 217, 0.1);
+}
+
+.terms-flow-figure figcaption {
+    color: #c9a0ff;
+    font-weight: 700;
+    margin-bottom: 12px;
+}
+
+.terms-flow-steps {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.terms-flow-steps span:nth-child(odd) {
+    flex: 1 1 130px;
+    padding: 10px;
+    border: 1px solid rgba(201, 160, 255, 0.25);
+    border-radius: 8px;
+    color: #f3eaff;
+    text-align: center;
+}
+
+.terms-flow-steps span:nth-child(even) {
+    color: #c9a0ff;
+    font-weight: 700;
+}
+
+.terms-flow-figure p {
+    margin: 12px 0 0;
+    font-size: 0.82rem;
+}
+
+.terms-legal-review-note {
+    margin-top: 24px !important;
+    padding-top: 10px;
+    padding-bottom: 10px;
+    border-left-color: #e7a74f;
+    background: rgba(231, 167, 79, 0.08);
+}
+
 .terms-modal-footer {
     padding: 16px 24px;
     border-top: 1px solid rgba(201, 160, 255, 0.1);
-    text-align: right;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.terms-modal-footer span {
+    color: rgba(201, 160, 255, 0.75);
+    font-size: 0.82rem;
+    line-height: 1.5;
 }
 
 .terms-modal-footer button {
@@ -378,5 +470,93 @@
 
     .terms-modal-body {
         padding: 16px;
+    }
+
+    .terms-modal-tools {
+        padding: 12px 16px 0;
+    }
+
+    .terms-modal-tools button {
+        flex: 1;
+        justify-content: center;
+    }
+
+    .terms-modal-footer {
+        align-items: stretch;
+        flex-direction: column;
+        padding: 14px 16px;
+    }
+}
+
+@media print {
+    @page {
+        margin: 15mm;
+    }
+
+    html,
+    body {
+        background: #fff !important;
+        color: #000 !important;
+    }
+
+    body * {
+        visibility: hidden !important;
+    }
+
+    #termsModal,
+    #termsModal * {
+        visibility: visible !important;
+    }
+
+    #termsModal {
+        display: block !important;
+        position: static !important;
+        width: auto !important;
+        height: auto !important;
+        padding: 0 !important;
+        background: #fff !important;
+    }
+
+    #termsModal .terms-modal {
+        display: block !important;
+        width: auto !important;
+        max-width: none !important;
+        max-height: none !important;
+        overflow: visible !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        background: #fff !important;
+        box-shadow: none !important;
+    }
+
+    #termsModal .terms-modal-header {
+        padding: 0 0 12px !important;
+    }
+
+    #termsModal .terms-modal-tools,
+    #termsModal .terms-modal-close,
+    #termsModal .terms-modal-footer {
+        display: none !important;
+    }
+
+    #termsModal .terms-modal-body {
+        overflow: visible !important;
+        padding: 0 !important;
+    }
+
+    #termsModal .terms-modal-header h3,
+    #terms-content,
+    #terms-content * {
+        color: #000 !important;
+    }
+
+    #terms-content a {
+        color: #000 !important;
+        text-decoration: none !important;
+    }
+
+    .terms-flow-figure {
+        border-color: #777 !important;
+        background: #fff !important;
     }
 }

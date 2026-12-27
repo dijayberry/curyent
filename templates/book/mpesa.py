@@ -17,7 +17,6 @@ Configuration:
 """
 import os
 import base64
-import threading
 from datetime import datetime
 
 # =========================
@@ -54,8 +53,8 @@ def get_callback_url():
         base_url = request.url_root.rstrip('/')
         return base_url + '/api/mpesa/callback'
     except RuntimeError:
-        # No request context (e.g., background thread) — use a default
-        return 'https://curyent.onrender.com/api/mpesa/callback'
+        # No request context (e.g., scheduled task) — use the canonical public host
+        return 'https://www.curyent.com/api/mpesa/callback'
 
 
 def is_configured():
@@ -238,52 +237,79 @@ def initiate_stk_push(phone_number, amount, account_reference='CURYENT', transac
     }
 
 
-def _send_b2c_in_background(queues_account, recipient_phone, amount, result_url, queue_time_url, command_id=B2C_COMMAND_BUSINESS_PAYMENT, occasion='Service Payout'):
-    """
-    Background thread function to send B2C payment using requests.
-    """
+def _send_b2c_payment(recipient_phone, amount, result_url, queue_time_url, command_id=B2C_COMMAND_BUSINESS_PAYMENT, occasion='Service Payout'):
+    """Submit a B2C payout request and return Daraja's request identifiers."""
     import requests
 
     try:
-        # Get access token
         access_token = _get_access_token()
-        if not access_token:
-            print('[M-Pesa B2C] Failed to get access token')
-            return
+    except Exception:
+        access_token = None
+    if not access_token:
+        return {'success': False, 'retryable': True, 'message': 'Unable to authenticate with M-Pesa.'}
 
-        if MPESA_ENVIRONMENT == 'production':
-            base_url = 'https://api.safaricom.co.ke/mpesa'
-        else:
-            base_url = 'https://sandbox.safaricom.co.ke/mpesa'
+    if MPESA_ENVIRONMENT == 'production':
+        base_url = 'https://api.safaricom.co.ke/mpesa'
+    else:
+        base_url = 'https://sandbox.safaricom.co.ke/mpesa'
 
-        payload = {
-            'InitiatorName': MPESA_B2C_INITIATOR_NAME,
-            'SecurityCredential': MPESA_B2C_SECURITY_CREDENTIAL,
-            'CommandID': command_id,
-            'Amount': int(amount),
-            'PartyA': MPESA_SHORT_CODE,
-            'PartyB': normalize_phone_number(recipient_phone),
-            'Remarks': occasion,
-            'QueueTimeOutURL': queue_time_url,
-            'ResultURL': result_url,
-            'Occasion': occasion
-        }
+    payload = {
+        'InitiatorName': MPESA_B2C_INITIATOR_NAME,
+        'SecurityCredential': MPESA_B2C_SECURITY_CREDENTIAL,
+        'CommandID': command_id,
+        'Amount': int(amount),
+        'PartyA': MPESA_SHORT_CODE,
+        'PartyB': normalize_phone_number(recipient_phone),
+        'Remarks': occasion,
+        'QueueTimeOutURL': queue_time_url,
+        'ResultURL': result_url,
+        'Occasion': occasion
+    }
 
+    try:
         response = requests.post(
             f'{base_url}/b2c/v1/paymentrequest',
             json=payload,
             headers={'Authorization': f'Bearer {access_token}'},
             timeout=15
         )
-
+        response.raise_for_status()
         result = response.json()
-        if 'ConversationID' in result or 'ResultCode' in result:
-            print(f'[M-Pesa B2C] Payment initiated. Response: {result}')
-        else:
-            print(f'[M-Pesa B2C] Error: {result}')
+    except requests.RequestException:
+        return {
+            'success': False,
+            'uncertain': True,
+            'message': 'M-Pesa did not return a confirmed payout request response. Check the transaction status before retrying.',
+        }
+    except ValueError:
+        return {
+            'success': False,
+            'uncertain': True,
+            'message': 'M-Pesa returned an unreadable payout response. Check the transaction status before retrying.',
+        }
 
-    except Exception as e:
-        print(f'[M-Pesa B2C] Failed to send B2C payment: {str(e)}')
+    conversation_id = result.get('ConversationID')
+    originator_conversation_id = result.get('OriginatorConversationID')
+    if str(result.get('ResponseCode', '')) == '0':
+        if not conversation_id or not originator_conversation_id:
+            return {
+                'success': False,
+                'uncertain': True,
+                'message': 'M-Pesa accepted a payout request without returning its tracking IDs. Check the transaction status before retrying.',
+            }
+    else:
+        return {
+            'success': False,
+            'retryable': True,
+            'message': result.get('ResponseDescription', result.get('errorMessage', 'M-Pesa rejected the payout request.')),
+        }
+
+    return {
+        'success': True,
+        'message': 'M-Pesa accepted the payout request; awaiting the result callback.',
+        'conversation_id': str(conversation_id),
+        'originator_conversation_id': str(originator_conversation_id),
+    }
 
 
 def initiate_b2c_payout(recipient_phone, amount, result_url=None, queue_time_url=None, occasion='Service Payout'):
@@ -303,43 +329,39 @@ def initiate_b2c_payout(recipient_phone, amount, result_url=None, queue_time_url
         dict with 'success' (bool) and 'message' (str)
     """
     if not is_configured():
-        print('[M-Pesa B2C] Not configured — skipping B2C payout (set your credentials)')
         return {
-            'success': True,
+            'success': False,
             'message': 'M-Pesa not configured — payout simulated in development mode',
             'simulated': True
         }
 
-    if not MPESA_B2C_INITIATOR_NAME or MPESA_B2C_INITIATOR_NAME == 'YOUR_B2C_INITIATOR':
-        print('[M-Pesa B2C] B2C initiator not configured — skipping payout')
+    if (
+        not MPESA_B2C_INITIATOR_NAME
+        or MPESA_B2C_INITIATOR_NAME == 'YOUR_B2C_INITIATOR'
+        or not MPESA_B2C_SECURITY_CREDENTIAL
+    ):
         return {
-            'success': True,
-            'message': 'B2C payout not configured — payout simulated in development mode',
+            'success': False,
+            'message': 'B2C payout credentials are incomplete; no payout request was sent.',
             'simulated': True
         }
 
     normalized_phone = normalize_phone_number(recipient_phone)
-    print(f'[M-Pesa B2C] Initiating payout of KES {amount} to {normalized_phone}')
 
     if result_url is None:
         result_url = f'{get_callback_url()}/b2c/result'
     if queue_time_url is None:
         queue_time_url = f'{get_callback_url()}/b2c/timeout'
 
-    # Send B2C in a background thread
-    thread = threading.Thread(
-        target=_send_b2c_in_background,
-        args=(MPESA_SHORT_CODE, recipient_phone, amount, result_url, queue_time_url, B2C_COMMAND_BUSINESS_PAYMENT, occasion),
-        daemon=True
+    result = _send_b2c_payment(
+        recipient_phone,
+        amount,
+        result_url,
+        queue_time_url,
+        B2C_COMMAND_BUSINESS_PAYMENT,
+        occasion,
     )
-    thread.start()
-
-    return {
-        'success': True,
-        'message': 'M-Pesa payout initiated. Provider will receive payment shortly.',
-        'phone': normalized_phone,
-        'amount': amount
-    }
+    return {**result, 'phone': normalized_phone, 'amount': amount}
 
 
 def handle_stk_callback(data):
@@ -381,4 +403,62 @@ def handle_stk_callback(data):
         'receipt_number': details.get('MpesaReceiptNumber'),
         'transaction_date': details.get('TransactionDate'),
         'phone_number': details.get('PhoneNumber'),
+    }
+
+
+def handle_b2c_result_callback(data):
+    """Validate and normalize Daraja's nested B2C result callback."""
+    if not isinstance(data, dict):
+        return {'valid': False, 'message': 'Callback body must be a JSON object'}
+
+    result = data.get('Result')
+    if not isinstance(result, dict):
+        return {'valid': False, 'message': 'Missing Result object'}
+
+    try:
+        result_code = int(result['ResultCode'])
+    except (KeyError, TypeError, ValueError):
+        return {'valid': False, 'message': 'Missing or invalid B2C result code'}
+
+    conversation_id = result.get('ConversationID')
+    originator_conversation_id = result.get('OriginatorConversationID')
+    if not conversation_id or not originator_conversation_id:
+        return {'valid': False, 'message': 'Missing B2C request identifiers'}
+
+    result_parameters = result.get('ResultParameters')
+    items = result_parameters.get('ResultParameter', []) if isinstance(result_parameters, dict) else []
+    details = {
+        item.get('Key'): item.get('Value')
+        for item in items
+        if isinstance(item, dict) and item.get('Key')
+    } if isinstance(items, list) else {}
+
+    return {
+        'valid': True,
+        'success': result_code == 0,
+        'result_code': result_code,
+        'result_desc': str(result.get('ResultDesc', '')),
+        'conversation_id': str(conversation_id),
+        'originator_conversation_id': str(originator_conversation_id),
+        'transaction_id': str(result.get('TransactionID') or details.get('TransactionReceipt') or ''),
+        'receipt_number': str(details.get('TransactionReceipt') or result.get('TransactionID') or ''),
+        'amount': details.get('TransactionAmount'),
+    }
+
+
+def handle_b2c_timeout_callback(data):
+    """Validate and normalize Daraja's nested B2C timeout callback."""
+    if not isinstance(data, dict) or not isinstance(data.get('Result'), dict):
+        return {'valid': False, 'message': 'Missing Result object'}
+
+    result = data['Result']
+    conversation_id = result.get('ConversationID')
+    originator_conversation_id = result.get('OriginatorConversationID')
+    if not conversation_id or not originator_conversation_id:
+        return {'valid': False, 'message': 'Missing B2C request identifiers'}
+
+    return {
+        'valid': True,
+        'conversation_id': str(conversation_id),
+        'originator_conversation_id': str(originator_conversation_id),
     }

@@ -124,9 +124,9 @@
                     <!-- Daily Rate -->
                     <div class="form-group">
                         <label for="daily-rate">
-                            <i class="fas fa-calendar-day"></i> Daily Rate (KES)
+                            <i class="fas fa-calendar-day"></i> Rate Per Event Day (KES)
                         </label>
-                        <input type="number" id="daily-rate" name="daily_rate" placeholder="Daily rate" min="0" required>
+                        <input type="number" id="daily-rate" name="daily_rate" placeholder="Rate for one event day" min="0.01" step="0.01" required>
                     </div>
 
                     <!-- National ID No. -->
@@ -215,14 +215,6 @@
                         <option value="continental">Continental</option>
                         <option value="mixed">Mixed/International</option>
                     </select>
-                </div>
-
-                <!-- Per Person Rate -->
-                <div class="form-group">
-                    <label for="per-person-rate">
-                        <i class="fas fa-receipt"></i> Rate Per Person (KES)
-                    </label>
-                    <input type="number" id="per-person-rate" name="per_person_rate" placeholder="e.g. 1500" min="0" required>
                 </div>
 
                 <!-- Maximum Guests -->
@@ -352,7 +344,7 @@
             <!-- Terms & Conditions -->
             <div class="terms-checkbox">
                 <input type="checkbox" id="terms-agree" name="terms_agree" required>
-                <label for="terms-agree">I agree to the <a href="#" id="terms-link">Terms & Conditions</a> of CURYENT</label>
+                <label for="terms-agree">I have read, understand, and agree to the <a href="#" id="terms-link">Terms &amp; Conditions</a> of CURYENT</label>
             </div>
             <div class="terms-error" id="terms-error">
                 <i class="fas fa-exclamation-triangle"></i> You must accept the Terms & Conditions to continue
@@ -367,23 +359,7 @@
 
     </div>
 
-    <!-- Terms Modal -->
-    <div class="terms-modal-overlay" id="termsModal">
-        <div class="terms-modal">
-            <div class="terms-modal-header"><h3>Terms & Conditions</h3><button class="terms-modal-close" id="termsModalClose">&times;</button></div>
-            <div class="terms-modal-body">
-                <h4>1. Acceptance of Terms</h4><p>By accessing and using CURYENT, you agree to be bound by these Terms & Conditions.</p>
-                <h4>2. User Accounts</h4><p>You must provide accurate information and maintain account security.</p>
-                <h4>3. Services</h4><p>CURYENT connects event clients with service providers. We act as a platform only.</p>
-                <h4>4. Bookings and Payments</h4><p>Payments are processed through M-Pesa. Cancellation policies vary by provider.</p>
-                <h4>5. Code of Conduct</h4><p>Treat all users with respect. Harassment or fraud will result in account suspension.</p>
-                <h4>6. Privacy</h4><p>Your data is protected. We do not sell your information to third parties.</p>
-                <h4>7. Limitation of Liability</h4><p>CURYENT is not liable for disputes between clients and providers.</p>
-                <h4>8. Contact</h4><p>For questions, contact us at dijayberry@curyent.com.</p>
-            </div>
-            <div class="terms-modal-footer"><button id="termsModalAccept">I Understand</button></div>
-        </div>
-    </div>
+    {% include 'terms_modal.html' %}
 
     <!-- Footer -->
     <footer class="site-footer">
@@ -441,6 +417,7 @@
         (function(){var f=document.querySelector('.profile-form'),tc=document.getElementById('terms-agree'),te=document.getElementById('terms-error');if(f&&tc){f.addEventListener('submit',function(e){if(!tc.checked){e.preventDefault();if(te)te.classList.add('show')}});tc.addEventListener('change',function(){if(this.checked&&te)te.classList.remove('show')})}})();
     </script>
 
+    <script src="/static/js/registration-profile.js"></script>
     <script src="/static/js/registration-webauthn.js"></script>
 
 </body>

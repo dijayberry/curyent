@@ -1434,6 +1434,12 @@ imageUploads.forEach(function (item) {
 // PAYMENT CALCULATION
 // =========================
 
+function getEquipmentPrice(name) {
+    var input = document.querySelector('input[name="' + name + '"]');
+    var price = input ? parseFloat(input.getAttribute('data-value')) : 0;
+    return isFinite(price) && price > 0 ? price : 0;
+}
+
 function calculatePayment() {
     var dailyRate = parseFloat(document.getElementById('daily-rate').value) || 0;
 
@@ -1466,51 +1472,51 @@ function calculatePayment() {
     var equipmentItems = [];
 
     if (hasPc && pcStatus === 'verified') {
-        equipmentItems.push({ name: 'PC / Laptop', value: 700, icon: 'fa-laptop', verified: true });
+        equipmentItems.push({ name: 'PC / Laptop', value: getEquipmentPrice('equipment_pc'), icon: 'fa-laptop', verified: true });
     } else if (hasPc) {
-        equipmentItems.push({ name: 'PC / Laptop', value: 700, icon: 'fa-laptop', verified: false });
+        equipmentItems.push({ name: 'PC / Laptop', value: getEquipmentPrice('equipment_pc'), icon: 'fa-laptop', verified: false });
     }
 
     if (hasController && controllerStatus === 'verified') {
-        equipmentItems.push({ name: 'Controller', value: 800, icon: 'fa-compact-disc', verified: true });
+        equipmentItems.push({ name: 'Controller', value: getEquipmentPrice('equipment_controller'), icon: 'fa-compact-disc', verified: true });
     } else if (hasController) {
-        equipmentItems.push({ name: 'Controller', value: 800, icon: 'fa-compact-disc', verified: false });
+        equipmentItems.push({ name: 'Controller', value: getEquipmentPrice('equipment_controller'), icon: 'fa-compact-disc', verified: false });
     }
 
     if (hasMixer && mixerStatus === 'verified') {
-        equipmentItems.push({ name: 'Mixer', value: 3000, icon: 'fa-sliders-h', verified: true });
+        equipmentItems.push({ name: 'Mixer', value: getEquipmentPrice('equipment_mixer'), icon: 'fa-sliders-h', verified: true });
     } else if (hasMixer) {
-        equipmentItems.push({ name: 'Mixer', value: 3000, icon: 'fa-sliders-h', verified: false });
+        equipmentItems.push({ name: 'Mixer', value: getEquipmentPrice('equipment_mixer'), icon: 'fa-sliders-h', verified: false });
     }
 
     if (hasSpeakers && speakersStatus === 'verified') {
-        equipmentItems.push({ name: 'Speakers (' + speakersQty + ')', value: 3000, icon: 'fa-volume-up', verified: true });
+        equipmentItems.push({ name: 'Speakers (' + speakersQty + ')', value: getEquipmentPrice('equipment_speakers'), icon: 'fa-volume-up', verified: true });
     } else if (hasSpeakers) {
-        equipmentItems.push({ name: 'Speakers', value: 3000, icon: 'fa-volume-up', verified: false });
+        equipmentItems.push({ name: 'Speakers', value: getEquipmentPrice('equipment_speakers'), icon: 'fa-volume-up', verified: false });
     }
 
     if (hasGenerator && generatorStatus === 'verified') {
-        equipmentItems.push({ name: 'Generator', value: 2000, icon: 'fa-bolt', verified: true });
+        equipmentItems.push({ name: 'Generator', value: getEquipmentPrice('equipment_generator'), icon: 'fa-bolt', verified: true });
     } else if (hasGenerator) {
-        equipmentItems.push({ name: 'Generator', value: 2000, icon: 'fa-bolt', verified: false });
+        equipmentItems.push({ name: 'Generator', value: getEquipmentPrice('equipment_generator'), icon: 'fa-bolt', verified: false });
     }
 
     if (hasProjector && projectorStatus === 'verified') {
-        equipmentItems.push({ name: 'Projector', value: 2000, icon: 'fa-tv', verified: true });
+        equipmentItems.push({ name: 'Projector', value: getEquipmentPrice('equipment_projector'), icon: 'fa-tv', verified: true });
     } else if (hasProjector) {
-        equipmentItems.push({ name: 'Projector', value: 2000, icon: 'fa-tv', verified: false });
+        equipmentItems.push({ name: 'Projector', value: getEquipmentPrice('equipment_projector'), icon: 'fa-tv', verified: false });
     }
 
     if (hasMicrophones && microphonesStatus === 'verified') {
-        equipmentItems.push({ name: 'Microphones', value: 1500, icon: 'fa-microphone', verified: true });
+        equipmentItems.push({ name: 'Microphones', value: getEquipmentPrice('equipment_microphones'), icon: 'fa-microphone', verified: true });
     } else if (hasMicrophones) {
-        equipmentItems.push({ name: 'Microphones', value: 1500, icon: 'fa-microphone', verified: false });
+        equipmentItems.push({ name: 'Microphones', value: getEquipmentPrice('equipment_microphones'), icon: 'fa-microphone', verified: false });
     }
 
     if (hasInstruments && instrumentsStatus === 'verified') {
-        equipmentItems.push({ name: 'Instruments', value: 2000, icon: 'fa-guitar', verified: true });
+        equipmentItems.push({ name: 'Instruments', value: getEquipmentPrice('equipment_instruments'), icon: 'fa-guitar', verified: true });
     } else if (hasInstruments) {
-        equipmentItems.push({ name: 'Instruments', value: 2000, icon: 'fa-guitar', verified: false });
+        equipmentItems.push({ name: 'Instruments', value: getEquipmentPrice('equipment_instruments'), icon: 'fa-guitar', verified: false });
     }
 
     // Calculate equipment value — only verified items count toward payment

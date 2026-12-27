@@ -72,7 +72,7 @@ class ProviderRegistrationTests(unittest.TestCase):
             }),
             ('caterer', 'caterer', {
                 'business_name': 'Sample Catering', 'cuisine_type': 'kenyan',
-                'per_person_rate': '1000', 'max_guests': '150', 'min_guests': '10',
+                'max_guests': '150', 'min_guests': '10',
                 'menu_items': 'Sample menu', 'caterer_description': 'Sample catering service',
                 'daily_rate': '18000',
                 'food_photos': (io.BytesIO(b'food-photo'), 'food.gif'),
@@ -133,12 +133,99 @@ class ProviderRegistrationTests(unittest.TestCase):
                 ).fetchone()
                 conn.close()
                 self.assertIsNotNone(profile)
+                if role == 'caterer':
+                    self.assertIsNone(profile['per_person_rate'])
+                    self.assertEqual(profile['daily_rate'], 18000)
                 posts = profile_module.get_posts_for_user(user['id'])
                 self.assertEqual(len(posts), 1)
                 self.assertEqual(posts[0]['caption'], gallery_fields[role][1])
                 self.assertTrue(os.path.isfile(os.path.join(
                     self.upload_dir, os.path.basename(posts[0]['image_path'])
                 )))
+
+    def test_dj_signup_saves_the_preview_total_from_verified_equipment(self):
+        username = 'sample-dj'
+        email = f'{username}@example.com'
+        route = '/account/djs'
+        form_data = {
+            'username': username,
+            'email': email,
+            'password': 'test-password',
+            'confirm_password': 'test-password',
+            'phone': '712345678',
+            'location': 'Nairobi',
+            'national_id': 'DJ-ID',
+            'daily_rate': '10000',
+            'equipment_pc': 'on',
+            'pc_model': 'Detected computer',
+            'equipment_mixer': 'on',
+            'mixer_image': (io.BytesIO(b'mixer-photo'), 'mixer.jpg'),
+            'equipment_speakers': 'on',
+            'webauthn_ticket': self._passkey_ticket(route, username, email),
+        }
+
+        response = self.client.post(route, data=form_data, content_type='multipart/form-data')
+
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        user = account_db.get_user_by_username(username)
+        conn = account_db.get_db()
+        profile = conn.execute(
+            'SELECT total_per_event FROM dj_equipment WHERE user_id = ?', (user['id'],)
+        ).fetchone()
+        conn.close()
+        self.assertEqual(profile['total_per_event'], 13700)
+
+    def test_dj_signup_rejects_invalid_rate_before_creating_account(self):
+        for index, rate in enumerate(('-100', 'NaN', 'Infinity', 'not-a-number')):
+            with self.subTest(rate=rate):
+                username = f'invalid-dj-{index}'
+                email = f'{username}@example.com'
+                route = '/account/djs'
+                response = self.client.post(route, data={
+                    'username': username,
+                    'email': email,
+                    'password': 'test-password',
+                    'confirm_password': 'test-password',
+                    'phone': '712345678',
+                    'location': 'Nairobi',
+                    'national_id': f'DJ-ID-{index}',
+                    'daily_rate': rate,
+                    'equipment_pc': 'on',
+                    'webauthn_ticket': self._passkey_ticket(route, username, email),
+                }, content_type='multipart/form-data')
+
+                self.assertEqual(response.status_code, 400)
+                self.assertIsNone(account_db.get_user_by_username(username))
+
+    def test_dj_preview_uses_the_server_equipment_price_table(self):
+        updated_prices = {**account_module.DJ_EQUIPMENT_PRICES, 'equipment_pc': 999}
+        with patch.object(account_module, 'DJ_EQUIPMENT_PRICES', updated_prices):
+            response = self.client.get('/account/djs')
+
+        self.assertEqual(response.status_code, 200)
+        markup = response.get_data(as_text=True)
+        self.assertIn('name="equipment_pc" data-value="999"', markup)
+        self.assertIn('KES 999', markup)
+
+        script_path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            'static', 'js', 'djs.js',
+        )
+        with open(script_path, encoding='utf-8') as script_file:
+            script = script_file.read()
+        self.assertIn('function getEquipmentPrice(name)', script)
+        self.assertIn("getEquipmentPrice('equipment_pc')", script)
+
+    def test_caterer_signup_form_has_no_per_person_rate_field(self):
+        template = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            'templates', 'account', 'caterer.html',
+        )
+        with open(template, encoding='utf-8') as template_file:
+            markup = template_file.read()
+
+        self.assertNotIn('name="per_person_rate"', markup)
+        self.assertNotIn('id="per-person-rate"', markup)
 
 
 if __name__ == '__main__':

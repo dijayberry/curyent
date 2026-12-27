@@ -539,14 +539,33 @@ def bookings():
 @admin_bp.route('/api/bookings/<int:booking_id>', methods=['PUT'])
 @require_admin
 def update_booking(booking_id):
-    """Update a booking's status."""
+    """Update non-financial booking states without overriding payment records."""
     data = request.get_json()
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'message': 'Invalid booking update'}), 400
+    if 'payout_status' in data or 'daily_rate' in data:
+        return jsonify({
+            'success': False,
+            'message': 'Payout status and saved booking rates cannot be edited here.'
+        }), 400
+    if data.get('status') == 'paid':
+        return jsonify({
+            'success': False,
+            'message': 'Payment status can only be confirmed by an M-Pesa callback.'
+        }), 400
+    if 'status' in data and data['status'] not in ('pending', 'accepted', 'declined', 'cancelled'):
+        return jsonify({'success': False, 'message': 'Invalid booking status'}), 400
+    if 'approval_status' in data and data['approval_status'] not in (
+        'not_requested', 'waiting_for_event', 'requested', 'delivery_check_sent', 'approved', 'rejected'
+    ):
+        return jsonify({'success': False, 'message': 'Invalid service approval status'}), 400
+
     conn = book_module.get_book_db()
     cursor = conn.cursor()
 
     updates = []
     values = []
-    for field in ['status', 'approval_status', 'payout_status', 'daily_rate']:
+    for field in ['status', 'approval_status']:
         if field in data:
             updates.append(f"{field} = ?")
             values.append(data[field])

@@ -58,6 +58,7 @@
                 <span class="multi-bar-total">
                     Total: KES <span id="multi-bar-total">0</span> <small>(Save KES <span id="multi-bar-save">0</span>)</small>
                 </span>
+                <small id="multi-bar-period">Estimate uses one event day for daily-rate services.</small>
                 <button class="multi-book-btn" onclick="openMultiBookingModal()">
                     <i class="fas fa-book"></i> Book All with Discount
                 </button>
@@ -131,8 +132,8 @@
                     <div class="profile-rate">
                         <div class="rate-breakdown">
                             <div class="rate-row you-pay">
-                                <span>Price</span>
-                                <span>KES {{ (profile['daily_rate'] * 1.8) | int }}</span>
+                                <span>{{ 'Price per event' if profile['role'] == 'dj' else 'Price per event day' }}</span>
+                                <span>KES {{ (profile['daily_rate'] * 1.8 + 0.5) | int }}</span>
                             </div>
                         </div>
                     </div>
@@ -279,15 +280,27 @@
                                 </div>
                             {% elif booking['approval_status'] == 'approved' %}
                                 <span class="approval-badge approval-approved">
-                                    <i class="fas fa-check-circle"></i> Service confirmed — payout scheduled
+                                    <i class="fas fa-check-circle"></i> Service confirmed
                                 </span>
                                 {% if booking['payout_status'] == 'scheduled_for_event' %}
                                     <span class="payout-badge payout-waiting">
-                                        <i class="fas fa-clock"></i> Payout will be processed 2 hours before event end
+                                        <i class="fas fa-clock"></i> Automatic payout target: 2 hours before event end
+                                    </span>
+                                {% elif booking['payout_status'] in ['initiating', 'processing'] %}
+                                    <span class="payout-badge payout-processing">
+                                        <i class="fas fa-spinner"></i> Safaricom is processing the payout; awaiting confirmation
+                                    </span>
+                                {% elif booking['payout_status'] in ['pending_retry', 'payout_failed'] %}
+                                    <span class="payout-badge payout-attention">
+                                        <i class="fas fa-exclamation-circle"></i> Payout was not confirmed; the provider may retry
+                                    </span>
+                                {% elif booking['payout_status'] == 'payout_review' %}
+                                    <span class="payout-badge payout-attention">
+                                        <i class="fas fa-exclamation-circle"></i> Payout status needs review; do not retry yet
                                     </span>
                                 {% elif booking['payout_status'] == 'paid' %}
                                     <span class="payout-badge payout-paid">
-                                        <i class="fas fa-check-circle"></i> Payout of KES {{ booking['daily_rate'] | int }} completed
+                                        <i class="fas fa-check-circle"></i> M-Pesa confirmed payout of KES {{ booking['payout_amount'] | int }}
                                     </span>
                                 {% endif %}
                             {% elif booking['approval_status'] == 'rejected' %}
@@ -352,7 +365,7 @@
                     </div>
                     <div class="booking-details">
                         <div class="booking-amount">
-                            <span>Price: KES {{ booking['daily_rate'] | int }}</span>
+                            <span>Total charge: KES {{ booking['total_amount'] | int }}</span>
                         </div>
                         {% if booking['celebration_type'] %}
                         <div class="booking-celebration-type">
@@ -425,11 +438,26 @@
                             </span>
                             {% if booking['payout_status'] == 'scheduled_for_event' %}
                                 <span class="payout-badge payout-waiting">
-                                    <i class="fas fa-clock"></i> Payout will be processed 2 hours before event end
+                                    <i class="fas fa-clock"></i> Automatic payout target: 2 hours before event end
+                                </span>
+                            {% elif booking['payout_status'] in ['initiating', 'processing'] %}
+                                <span class="payout-badge payout-processing">
+                                    <i class="fas fa-spinner"></i> Safaricom is processing the payout; awaiting confirmation
+                                </span>
+                            {% elif booking['payout_status'] in ['pending_retry', 'payout_failed'] %}
+                                <span class="payout-badge payout-attention">
+                                    <i class="fas fa-exclamation-circle"></i> Payout was not confirmed; you can safely retry
+                                </span>
+                                <button class="retry-payout-btn" onclick="processPayout({{ booking['id'] }})">
+                                    <i class="fas fa-redo"></i> Retry payout
+                                </button>
+                            {% elif booking['payout_status'] == 'payout_review' %}
+                                <span class="payout-badge payout-attention">
+                                    <i class="fas fa-exclamation-circle"></i> Payout status needs review; do not retry yet
                                 </span>
                             {% elif booking['payout_status'] == 'paid' %}
                                 <span class="payout-badge payout-paid">
-                                    <i class="fas fa-check-circle"></i> Payout of KES {{ booking['daily_rate'] | int }} completed
+                                    <i class="fas fa-check-circle"></i> M-Pesa confirmed payout of KES {{ booking['payout_amount'] | int }}
                                 </span>
                             {% endif %}
                         {% elif booking['approval_status'] == 'rejected' %}
@@ -551,7 +579,7 @@
 
                     <div class="rate-summary">
                         <div class="rate-row you-pay">
-                            <span>Price</span>
+                            <span id="modal-price-label">Total price (one event day)</span>
                             <span id="modal-total-display">KES 0</span>
                         </div>
                         <div class="rate-row provider-discount-row" id="modal-provider-discount" style="display: none;">
@@ -594,6 +622,7 @@
                     <span id="multi-discount-banner-text"><strong>10% Discount</strong> applied for booking multiple roles!</span>
                 </div>
                 <div class="multi-selected-list" id="multi-selected-list"></div>
+                <p class="multi-pricing-hint">Daily services are charged for each event day, including both the start and end dates; DJs charge per event.</p>
                 <div class="multi-price-summary">
                     <div class="multi-price-row">
                         <span>Original Total</span>
@@ -825,36 +854,7 @@
         </div>
     </footer>
 
-    <!-- Terms Modal -->
-    <div class="terms-modal-overlay" id="termsModal">
-        <div class="terms-modal">
-            <div class="terms-modal-header">
-                <h3>Terms & Conditions</h3>
-                <button class="terms-modal-close" id="termsModalClose">&times;</button>
-            </div>
-            <div class="terms-modal-body">
-                <h4>1. Acceptance of Terms</h4>
-                <p>By accessing and using CURYENT, you agree to be bound by these Terms & Conditions.</p>
-                <h4>2. User Accounts</h4>
-                <p>You must provide accurate information and maintain account security.</p>
-                <h4>3. Services</h4>
-                <p>CURYENT connects event clients with service providers. We act as a platform only.</p>
-                <h4>4. Bookings and Payments</h4>
-                <p>Payments are processed through M-Pesa. Cancellation policies vary by provider.</p>
-                <h4>5. Code of Conduct</h4>
-                <p>Treat all users with respect. Harassment or fraud will result in account suspension.</p>
-                <h4>6. Privacy</h4>
-                <p>Your data is protected. We do not sell your information to third parties.</p>
-                <h4>7. Limitation of Liability</h4>
-                <p>CURYENT is not liable for disputes between clients and providers.</p>
-                <h4>8. Contact</h4>
-                <p>For questions, contact us at dijayberry@curyent.com.</p>
-            </div>
-            <div class="terms-modal-footer">
-                <button id="termsModalAccept">I Understand</button>
-            </div>
-        </div>
-    </div>
+    {% include 'terms_modal.html' %}
 
     <script>
         (function(){

@@ -432,51 +432,7 @@
         </div>
     </footer>
 
-    <!-- Terms Modal -->
-    <div class="terms-modal-overlay" id="termsModal">
-        <div class="terms-modal">
-            <div class="terms-modal-header">
-                <h3>Terms & Conditions</h3>
-                <button class="terms-modal-close" id="termsModalClose">&times;</button>
-            </div>
-            <div class="terms-modal-body">
-                <h4>1. Acceptance of Terms</h4>
-                <p>By accessing and using CURYENT, you agree to be bound by these Terms & Conditions. If you do not agree with any part of these terms, please do not use our platform.</p>
-
-                <h4>2. User Accounts</h4>
-                <p>You must provide accurate and complete information when creating an account. You are responsible for maintaining the confidentiality of your account credentials and for all activities under your account.</p>
-
-                <h4>3. Services</h4>
-                <p>CURYENT connects event clients with service providers including DJs, photographers, venues, tent services, and caterers. We act as a platform and do not directly provide these services.</p>
-
-                <h4>4. Bookings and Payments</h4>
-                <ul>
-                    <li>All bookings are subject to provider acceptance</li>
-                    <li>Payments are processed securely through M-Pesa</li>
-                    <li>Cancellation policies vary by provider</li>
-                    <li>Refunds are handled on a case-by-case basis</li>
-                </ul>
-
-                <h4>5. Code of Conduct</h4>
-                <p>Users must treat each other with respect. Harassment, discrimination, fraud, or any illegal activity will result in immediate account suspension and may be reported to authorities.</p>
-
-                <h4>6. Privacy</h4>
-                <p>Your personal information is protected under our Privacy Policy. We do not sell your data to third parties. Your phone number is used only for SMS verification and M-Pesa payments.</p>
-
-                <h4>7. Limitation of Liability</h4>
-                <p>CURYENT is a platform that connects users. We are not liable for disputes between clients and providers, service quality issues, or damages arising from the use of our platform.</p>
-
-                <h4>8. Changes to Terms</h4>
-                <p>We reserve the right to update these terms at any time. Continued use of the platform after changes constitutes acceptance of the new terms.</p>
-
-                <h4>9. Contact</h4>
-                <p>For questions about these terms, contact us at dijayberry@curyent.com.</p>
-            </div>
-            <div class="terms-modal-footer">
-                <button id="termsModalAccept">I Understand</button>
-            </div>
-        </div>
-    </div>
+    {% include 'terms_modal.html' %}
 
     <div class="product-tour is-intro" id="product-tour" hidden>
         <div class="product-tour-spotlight" id="product-tour-spotlight" aria-hidden="true"></div>

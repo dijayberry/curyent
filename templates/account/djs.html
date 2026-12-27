@@ -126,7 +126,7 @@
                         <label for="daily-rate">
                             <i class="fas fa-calendar-day"></i> Daily Rate (KES)
                         </label>
-                        <input type="number" id="daily-rate" name="daily_rate" placeholder="Daily Rate" min="0" required>
+                        <input type="number" id="daily-rate" name="daily_rate" placeholder="Daily Rate" min="0.01" step="0.01" required>
                     </div>
 
                     <!-- National ID No. -->
@@ -195,7 +195,7 @@
                 <div class="equipment-item">
                     <div class="equipment-header">
                         <label class="equipment-checkbox">
-                            <input type="checkbox" name="equipment_pc" data-value="700" class="equip-check" checked required>
+                            <input type="checkbox" name="equipment_pc" data-value="{{ equipment_prices['equipment_pc'] }}" class="equip-check" checked required>
                             <div class="equipment-info">
                                 <i class="fas fa-laptop"></i>
                                 <div>
@@ -203,7 +203,7 @@
                                     <span class="equipment-desc">Computer for DJ software (Serato, Traktor, etc.)</span>
                                 </div>
                             </div>
-                            <span class="equipment-value">KES 700</span>
+                            <span class="equipment-value">KES {{ "{:,}".format(equipment_prices['equipment_pc']) }}</span>
                         </label>
                     </div>
                     <div class="equipment-details" id="pc-details">
@@ -219,7 +219,7 @@
                 <div class="equipment-item">
                     <div class="equipment-header">
                         <label class="equipment-checkbox">
-                            <input type="checkbox" name="equipment_controller" data-value="800" class="equip-check">
+                            <input type="checkbox" name="equipment_controller" data-value="{{ equipment_prices['equipment_controller'] }}" class="equip-check">
                             <div class="equipment-info">
                                 <i class="fas fa-compact-disc"></i>
                                 <div>
@@ -227,7 +227,7 @@
                                     <span class="equipment-desc">DJ controller or turntable for mixing</span>
                                 </div>
                             </div>
-                            <span class="equipment-value">KES 800</span>
+                            <span class="equipment-value">KES {{ "{:,}".format(equipment_prices['equipment_controller']) }}</span>
                         </label>
                     </div>
                     <div class="equipment-details" id="controller-details">
@@ -248,7 +248,7 @@
                 <div class="equipment-item">
                     <div class="equipment-header">
                         <label class="equipment-checkbox">
-                            <input type="checkbox" name="equipment_mixer" data-value="3000" class="equip-check">
+                            <input type="checkbox" name="equipment_mixer" data-value="{{ equipment_prices['equipment_mixer'] }}" class="equip-check">
                             <div class="equipment-info">
                                 <i class="fas fa-sliders-h"></i>
                                 <div>
@@ -256,7 +256,7 @@
                                     <span class="equipment-desc">Audio mixer for sound control</span>
                                 </div>
                             </div>
-                            <span class="equipment-value">KES 3,000</span>
+                            <span class="equipment-value">KES {{ "{:,}".format(equipment_prices['equipment_mixer']) }}</span>
                         </label>
                     </div>
                     <div class="equipment-details" id="mixer-details">
@@ -281,7 +281,7 @@
                 <div class="equipment-item">
                     <div class="equipment-header">
                         <label class="equipment-checkbox">
-                            <input type="checkbox" name="equipment_speakers" data-value="3000" class="equip-check">
+                            <input type="checkbox" name="equipment_speakers" data-value="{{ equipment_prices['equipment_speakers'] }}" class="equip-check">
                             <div class="equipment-info">
                                 <i class="fas fa-volume-up"></i>
                                 <div>
@@ -289,7 +289,7 @@
                                     <span class="equipment-desc">Sound speakers (minimum 3 for PA setup)</span>
                                 </div>
                             </div>
-                            <span class="equipment-value">KES 3,000</span>
+                            <span class="equipment-value">KES {{ "{:,}".format(equipment_prices['equipment_speakers']) }}</span>
                         </label>
                     </div>
                     <div class="equipment-details" id="speakers-details">
@@ -318,7 +318,7 @@
                 <div class="equipment-item">
                     <div class="equipment-header">
                         <label class="equipment-checkbox">
-                            <input type="checkbox" name="equipment_generator" data-value="2000" class="equip-check">
+                            <input type="checkbox" name="equipment_generator" data-value="{{ equipment_prices['equipment_generator'] }}" class="equip-check">
                             <div class="equipment-info">
                                 <i class="fas fa-bolt"></i>
                                 <div>
@@ -326,7 +326,7 @@
                                     <span class="equipment-desc">Power generator for events</span>
                                 </div>
                             </div>
-                            <span class="equipment-value">KES 2,000</span>
+                            <span class="equipment-value">KES {{ "{:,}".format(equipment_prices['equipment_generator']) }}</span>
                         </label>
                     </div>
                     <div class="equipment-details" id="generator-details">
@@ -355,7 +355,7 @@
                 <div class="equipment-item">
                     <div class="equipment-header">
                         <label class="equipment-checkbox">
-                            <input type="checkbox" name="equipment_projector" data-value="2000" class="equip-check">
+                            <input type="checkbox" name="equipment_projector" data-value="{{ equipment_prices['equipment_projector'] }}" class="equip-check">
                             <div class="equipment-info">
                                 <i class="fas fa-tv"></i>
                                 <div>
@@ -363,7 +363,7 @@
                                     <span class="equipment-desc">Video projector for visual displays</span>
                                 </div>
                             </div>
-                            <span class="equipment-value">KES 2,000</span>
+                            <span class="equipment-value">KES {{ "{:,}".format(equipment_prices['equipment_projector']) }}</span>
                         </label>
                     </div>
                     <div class="equipment-details" id="projector-details">
@@ -379,7 +379,7 @@
                 <div class="equipment-item">
                     <div class="equipment-header">
                         <label class="equipment-checkbox">
-                            <input type="checkbox" name="equipment_microphones" data-value="1500" class="equip-check">
+                            <input type="checkbox" name="equipment_microphones" data-value="{{ equipment_prices['equipment_microphones'] }}" class="equip-check">
                             <div class="equipment-info">
                                 <i class="fas fa-microphone"></i>
                                 <div>
@@ -387,7 +387,7 @@
                                     <span class="equipment-desc">Wireless or wired microphones</span>
                                 </div>
                             </div>
-                            <span class="equipment-value">KES 1,500</span>
+                            <span class="equipment-value">KES {{ "{:,}".format(equipment_prices['equipment_microphones']) }}</span>
                         </label>
                     </div>
                     <div class="equipment-details" id="microphones-details">
@@ -416,7 +416,7 @@
                 <div class="equipment-item">
                     <div class="equipment-header">
                         <label class="equipment-checkbox">
-                            <input type="checkbox" name="equipment_instruments" data-value="2000" class="equip-check">
+                            <input type="checkbox" name="equipment_instruments" data-value="{{ equipment_prices['equipment_instruments'] }}" class="equip-check">
                             <div class="equipment-info">
                                 <i class="fas fa-guitar"></i>
                                 <div>
@@ -424,7 +424,7 @@
                                     <span class="equipment-desc">Additional musical instruments</span>
                                 </div>
                             </div>
-                            <span class="equipment-value">KES 2,000</span>
+                            <span class="equipment-value">KES {{ "{:,}".format(equipment_prices['equipment_instruments']) }}</span>
                         </label>
                     </div>
                     <div class="equipment-details" id="instruments-details">
@@ -547,7 +547,7 @@
             <!-- Terms & Conditions -->
             <div class="terms-checkbox">
                 <input type="checkbox" id="terms-agree" name="terms_agree" required>
-                <label for="terms-agree">I agree to the <a href="#" id="terms-link">Terms & Conditions</a> of CURYENT</label>
+                <label for="terms-agree">I have read, understand, and agree to the <a href="#" id="terms-link">Terms &amp; Conditions</a> of CURYENT</label>
             </div>
             <div class="terms-error" id="terms-error">
                 <i class="fas fa-exclamation-triangle"></i> You must accept the Terms & Conditions to continue
@@ -562,23 +562,7 @@
 
     </div>
 
-    <!-- Terms Modal -->
-    <div class="terms-modal-overlay" id="termsModal">
-        <div class="terms-modal">
-            <div class="terms-modal-header"><h3>Terms & Conditions</h3><button class="terms-modal-close" id="termsModalClose">&times;</button></div>
-            <div class="terms-modal-body">
-                <h4>1. Acceptance of Terms</h4><p>By accessing and using CURYENT, you agree to be bound by these Terms & Conditions.</p>
-                <h4>2. User Accounts</h4><p>You must provide accurate information and maintain account security.</p>
-                <h4>3. Services</h4><p>CURYENT connects event clients with service providers. We act as a platform only.</p>
-                <h4>4. Bookings and Payments</h4><p>Payments are processed through M-Pesa. Cancellation policies vary by provider.</p>
-                <h4>5. Code of Conduct</h4><p>Treat all users with respect. Harassment or fraud will result in account suspension.</p>
-                <h4>6. Privacy</h4><p>Your data is protected. We do not sell your information to third parties.</p>
-                <h4>7. Limitation of Liability</h4><p>CURYENT is not liable for disputes between clients and providers.</p>
-                <h4>8. Contact</h4><p>For questions, contact us at dijayberry@curyent.com.</p>
-            </div>
-            <div class="terms-modal-footer"><button id="termsModalAccept">I Understand</button></div>
-        </div>
-    </div>
+    {% include 'terms_modal.html' %}
 
     <!-- Footer -->
     <footer class="site-footer">

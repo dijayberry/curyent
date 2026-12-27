@@ -135,6 +135,13 @@ document.addEventListener('DOMContentLoaded', function () {
     activityEvents.forEach(function (event) {
         document.addEventListener(event, resetLoginRedirectTimer);
     });
+
+    ['event-start-date', 'event-end-date'].forEach(function (id) {
+        document.getElementById(id).addEventListener('change', updateSingleBookingQuote);
+    });
+    ['multi-event-start-date', 'multi-event-end-date'].forEach(function (id) {
+        document.getElementById(id).addEventListener('change', updateMultiBookingPricing);
+    });
 });
 
 /* =========================
@@ -265,14 +272,68 @@ function addCelebrationType() {
    BOOKING MODAL
 ========================= */
 
+var currentBookingDiscountState = { is_provider: false, is_fifth_booking: false };
+
+function countEventDays(startDate, endDate) {
+    if (!startDate) return 1;
+    var start = Date.parse(startDate + 'T00:00:00Z');
+    var end = Date.parse((endDate || startDate) + 'T00:00:00Z');
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+    return Math.floor((end - start) / 86400000) + 1;
+}
+
+function getServiceBillableDays(role, eventDays) {
+    return role === 'dj' ? 1 : eventDays;
+}
+
+function updateSingleBookingQuote() {
+    var role = document.getElementById('modal-booked-role').value;
+    var rate = parseFloat(document.getElementById('modal-daily-rate').value);
+    var startDate = document.getElementById('event-start-date').value;
+    var endDate = document.getElementById('event-end-date').value;
+    var eventDays = countEventDays(startDate, endDate);
+    var label = document.getElementById('modal-price-label');
+    var totalDisplay = document.getElementById('modal-total-display');
+
+    if (eventDays === null) {
+        label.textContent = 'Invalid event date range';
+        totalDisplay.textContent = '—';
+        document.getElementById('modal-provider-discount').style.display = 'none';
+        document.getElementById('modal-fifth-loyalty').style.display = 'none';
+        document.getElementById('modal-final-row').style.display = 'none';
+        return;
+    }
+
+    var billableDays = getServiceBillableDays(role, eventDays);
+    var originalTotal = Math.round(rate * 1.8 * billableDays);
+    label.textContent = role === 'dj' ? 'Total price per event' :
+        'Total price for ' + eventDays + (eventDays === 1 ? ' event day' : ' event days');
+    totalDisplay.textContent = 'KES ' + Math.round(originalTotal);
+    document.getElementById('modal-provider-discount').style.display = 'none';
+    document.getElementById('modal-fifth-loyalty').style.display = 'none';
+    document.getElementById('modal-final-row').style.display = 'none';
+    var discountAmount = Math.round(originalTotal * 0.05);
+
+    if (currentBookingDiscountState.is_provider) {
+        document.getElementById('modal-provider-discount-amount').textContent = '-KES ' + discountAmount;
+        document.getElementById('modal-final-display').textContent = 'KES ' + (originalTotal - discountAmount);
+        document.getElementById('modal-provider-discount').style.display = 'flex';
+        document.getElementById('modal-final-row').style.display = 'flex';
+    } else if (currentBookingDiscountState.is_fifth_booking) {
+        document.getElementById('modal-fifth-discount-amount').textContent = '-KES ' + discountAmount;
+        document.getElementById('modal-final-display').textContent = 'KES ' + (originalTotal - discountAmount);
+        document.getElementById('modal-fifth-loyalty').style.display = 'flex';
+        document.getElementById('modal-final-row').style.display = 'flex';
+    }
+}
+
 function openBookingModal(bookedId, bookedRole, dailyRate, username) {
     document.getElementById('modal-profile-name').textContent = username;
     document.getElementById('modal-booked-id').value = bookedId;
     document.getElementById('modal-booked-role').value = bookedRole;
     document.getElementById('modal-daily-rate').value = dailyRate;
-
-    var originalTotal = dailyRate * 1.8;
-    document.getElementById('modal-total-display').textContent = 'KES ' + Math.round(originalTotal);
+    currentBookingDiscountState = { is_provider: false, is_fifth_booking: false };
+    updateSingleBookingQuote();
 
     // Hide all discount rows by default
     document.getElementById('modal-provider-discount').style.display = 'none';
@@ -283,25 +344,8 @@ function openBookingModal(bookedId, bookedRole, dailyRate, username) {
     fetch('/api/book/loyalty-check')
         .then(function (response) { return response.json(); })
         .then(function (data) {
-            var discountAmount = 0;
-            var finalTotal = originalTotal;
-            if (data.is_provider) {
-                // Provider gets 5% off when booking any other role
-                discountAmount = originalTotal * 0.05;
-                finalTotal = originalTotal - discountAmount;
-                document.getElementById('modal-provider-discount-amount').textContent = '-KES ' + Math.round(discountAmount);
-                document.getElementById('modal-final-display').textContent = 'KES ' + Math.round(finalTotal);
-                document.getElementById('modal-provider-discount').style.display = 'flex';
-                document.getElementById('modal-final-row').style.display = 'flex';
-            } else if (data.is_fifth_booking) {
-                // 5th booking loyalty discount
-                discountAmount = originalTotal * 0.05;
-                finalTotal = originalTotal - discountAmount;
-                document.getElementById('modal-fifth-discount-amount').textContent = '-KES ' + Math.round(discountAmount);
-                document.getElementById('modal-final-display').textContent = 'KES ' + Math.round(finalTotal);
-                document.getElementById('modal-fifth-loyalty').style.display = 'flex';
-                document.getElementById('modal-final-row').style.display = 'flex';
-            }
+            currentBookingDiscountState = data;
+            updateSingleBookingQuote();
         })
         .catch(function () { /* Silently ignore — discount rows stay hidden */ });
 
@@ -312,6 +356,7 @@ function openBookingModal(bookedId, bookedRole, dailyRate, username) {
     var today = new Date().toISOString().split('T')[0];
     document.getElementById('event-start-date').setAttribute('min', today);
     document.getElementById('event-end-date').setAttribute('min', today);
+    updateSingleBookingQuote();
 
     // Hide add-type row
     document.getElementById('add-type-row').style.display = 'none';
@@ -683,7 +728,7 @@ function approveService(bookingId) {
 }
 
 function processPayout(bookingId) {
-    if (!confirm('Process payout to the booked person now?')) {
+    if (!confirm('Retry this payout request? Only use this after M-Pesa reported that the previous payout failed.')) {
         return;
     }
 
@@ -703,7 +748,7 @@ function processPayout(bookingId) {
     })
     .then(function (data) {
         if (data.success) {
-            showToast('Payout of KES ' + Math.round(data.payout_amount) + ' processed successfully!', 'success');
+            showToast('M-Pesa accepted the payout request. Waiting for confirmation.', 'success');
             setTimeout(function () {
                 location.reload();
             }, 1500);
@@ -878,11 +923,19 @@ function updateMultiSelection() {
         countEl.textContent = multiSelectedProviders.length;
 
         var originalTotal = 0;
+        var discount = 0;
+        var finalTotal = 0;
+        var eventDays = countEventDays(
+            document.getElementById('multi-event-start-date').value,
+            document.getElementById('multi-event-end-date').value
+        ) || 1;
         multiSelectedProviders.forEach(function (p) {
-            originalTotal += p.daily_rate * 1.8;
+            var price = Math.round(p.daily_rate * 1.8 * getServiceBillableDays(p.booked_role, eventDays));
+            var providerDiscount = Math.round(price * 0.1);
+            originalTotal += price;
+            discount += providerDiscount;
+            finalTotal += price - providerDiscount;
         });
-        var discount = originalTotal * 0.1;
-        var finalTotal = originalTotal - discount;
 
         // Check if all 5 roles are selected — apply extra 5% bonus on the 5th booking
         var isFiveBooking = multiSelectedProviders.length === 5;
@@ -890,9 +943,9 @@ function updateMultiSelection() {
             discountBadge.innerHTML = '<i class="fas fa-tag"></i> 10% + 5% bonus on 5th!';
             // Calculate the 5th provider's extra discount
             var fifthProvider = multiSelectedProviders[4];
-            var fifthOriginal = fifthProvider.daily_rate * 1.8;
-            var fifthAfter10Percent = fifthOriginal * 0.9;
-            var fifthBonus = fifthAfter10Percent * 0.05;
+            var fifthOriginal = Math.round(fifthProvider.daily_rate * 1.8 * getServiceBillableDays(fifthProvider.booked_role, eventDays));
+            var fifthAfter10Percent = fifthOriginal - Math.round(fifthOriginal * 0.1);
+            var fifthBonus = Math.round(fifthAfter10Percent * 0.05);
             discount += fifthBonus;
             finalTotal -= fifthBonus;
         } else if (discountBadge) {
@@ -914,6 +967,64 @@ function clearMultiSelection() {
     document.getElementById('multi-booking-bar').style.display = 'none';
 }
 
+function updateMultiBookingPricing() {
+    var startDate = document.getElementById('multi-event-start-date').value;
+    var endDate = document.getElementById('multi-event-end-date').value;
+    var eventDays = countEventDays(startDate, endDate);
+    if (eventDays === null) {
+        document.getElementById('multi-original-total').textContent = 'Check event dates';
+        document.getElementById('multi-final-total').textContent = '—';
+        document.getElementById('multi-bar-total').textContent = '—';
+        document.getElementById('multi-bar-save').textContent = '—';
+        document.getElementById('multi-bar-period').textContent = 'Select valid event dates';
+        return;
+    }
+
+    var items = Array.from(document.querySelectorAll('.multi-selected-item'));
+    var prices = [];
+    var originalTotal = 0;
+    items.forEach(function (item) {
+        var role = item.dataset.role;
+        var rate = parseFloat(item.dataset.rate);
+        var billableDays = getServiceBillableDays(role, eventDays);
+        var price = Math.round(rate * 1.8 * billableDays);
+        originalTotal += price;
+        prices.push(price);
+        var priceLabel = role === 'dj' ? ' per event' :
+            (billableDays === 1 ? ' for 1 day' : ' for ' + billableDays + ' days');
+        item.querySelector('.multi-item-price').textContent = 'KES ' + Math.round(price) + priceLabel;
+    });
+
+    var isFiveBooking = items.length === 5;
+    var baseDiscount = 0;
+    prices.forEach(function (price) {
+        baseDiscount += Math.round(price * 0.1);
+    });
+    var fifthBonus = isFiveBooking ? Math.round((prices[4] - Math.round(prices[4] * 0.1)) * 0.05) : 0;
+    var totalDiscount = baseDiscount + fifthBonus;
+    var finalTotal = originalTotal - totalDiscount;
+
+    document.getElementById('multi-original-total').textContent = Math.round(originalTotal);
+    document.getElementById('multi-discount-amount').textContent = Math.round(totalDiscount);
+    document.getElementById('multi-final-total').textContent = Math.round(finalTotal);
+    document.getElementById('multi-discount-label').textContent = isFiveBooking ?
+        '10% Multi-Booking Discount' : '10% Discount';
+    document.getElementById('multi-fifth-bonus-row').style.display = isFiveBooking ? 'flex' : 'none';
+    if (isFiveBooking) {
+        document.getElementById('multi-fifth-bonus-amount').textContent = Math.round(fifthBonus);
+    }
+
+    var barTotal = document.getElementById('multi-bar-total');
+    var barSave = document.getElementById('multi-bar-save');
+    if (barTotal) barTotal.textContent = Math.round(finalTotal);
+    if (barSave) barSave.textContent = Math.round(totalDiscount);
+    var periodLabel = document.getElementById('multi-bar-period');
+    if (periodLabel) {
+        periodLabel.textContent = eventDays === 1 ? 'one event day for daily-rate services' :
+            eventDays + ' event days for daily-rate services';
+    }
+}
+
 function openMultiBookingModal() {
     if (multiSelectedProviders.length < 2) {
         showToast('Select at least 2 providers', 'error');
@@ -923,14 +1034,13 @@ function openMultiBookingModal() {
     // Build selected providers list
     var listEl = document.getElementById('multi-selected-list');
     listEl.innerHTML = '';
-    var originalTotal = 0;
     var isFiveBooking = multiSelectedProviders.length === 5;
 
     multiSelectedProviders.forEach(function (p, index) {
-        var price = p.daily_rate * 1.8;
-        originalTotal += price;
         var item = document.createElement('div');
         item.className = 'multi-selected-item';
+        item.dataset.role = p.booked_role;
+        item.dataset.rate = p.daily_rate;
         if (isFiveBooking && index === 4) {
             item.className += ' fifth-booking-highlight';
         }
@@ -940,38 +1050,13 @@ function openMultiBookingModal() {
                        p.booked_role === 'tent' ? 'fa-campground' : 'fa-utensils';
         var fifthBadge = (isFiveBooking && index === 4) ? ' <span class="fifth-badge"><i class="fas fa-star"></i> +5% bonus</span>' : '';
         item.innerHTML = '<i class="fas ' + roleIcon + '"></i> ' +
-                         '<span class="multi-item-name">' + p.username + '</span> ' +
-                         '<span class="multi-item-role">' + p.booked_role.charAt(0).toUpperCase() + p.booked_role.slice(1) + '</span>' + fifthBadge + ' ' +
-                         '<span class="multi-item-price">KES ' + Math.round(price) + '</span>';
+                         '<span class="multi-item-name"></span> ' +
+                         '<span class="multi-item-role"></span>' + fifthBadge + ' ' +
+                         '<span class="multi-item-price"></span>';
+        item.querySelector('.multi-item-name').textContent = p.username;
+        item.querySelector('.multi-item-role').textContent = p.booked_role.charAt(0).toUpperCase() + p.booked_role.slice(1);
         listEl.appendChild(item);
     });
-
-    var discount = originalTotal * 0.1;
-    var fifthBonus = 0;
-    if (isFiveBooking) {
-        var fifthProvider = multiSelectedProviders[4];
-        var fifthOriginal = fifthProvider.daily_rate * 1.8;
-        var fifthAfter10Percent = fifthOriginal * 0.9;
-        fifthBonus = fifthAfter10Percent * 0.05;
-    }
-    var totalDiscount = discount + fifthBonus;
-    var finalTotal = originalTotal - totalDiscount;
-
-    document.getElementById('multi-original-total').textContent = Math.round(originalTotal);
-    document.getElementById('multi-discount-amount').textContent = Math.round(totalDiscount);
-    document.getElementById('multi-final-total').textContent = Math.round(finalTotal);
-
-    // Update discount label based on whether 5th bonus applies
-    var discountLabel = document.getElementById('multi-discount-label');
-    var fifthBonusRow = document.getElementById('multi-fifth-bonus-row');
-    if (isFiveBooking) {
-        if (discountLabel) discountLabel.textContent = '10% Multi-Booking Discount';
-        if (fifthBonusRow) fifthBonusRow.style.display = 'flex';
-        document.getElementById('multi-fifth-bonus-amount').textContent = Math.round(fifthBonus);
-    } else {
-        if (discountLabel) discountLabel.textContent = '10% Discount';
-        if (fifthBonusRow) fifthBonusRow.style.display = 'none';
-    }
 
     // Update discount banner text
     var discountBanner = document.getElementById('multi-discount-banner-text');
@@ -992,11 +1077,13 @@ function openMultiBookingModal() {
     document.getElementById('multi-event-end-date').setAttribute('min', today);
 
     document.getElementById('multi-booking-modal').style.display = 'flex';
+    updateMultiBookingPricing();
 }
 
 function closeMultiBookingModal() {
     document.getElementById('multi-booking-modal').style.display = 'none';
     document.getElementById('multi-booking-form').reset();
+    updateMultiBookingPricing();
 }
 
 var multiCelebrationTypesLoaded = false;
@@ -1069,6 +1156,10 @@ function submitMultiBooking(event) {
     }
     if (eventEndDate && eventEndDate < eventStartDate) {
         showToast('Event end date must be after start date', 'error');
+        return;
+    }
+    if (countEventDays(eventStartDate, eventEndDate) === null) {
+        showToast('Please enter a valid event date range', 'error');
         return;
     }
 

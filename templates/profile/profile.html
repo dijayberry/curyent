@@ -840,22 +840,7 @@
             </div>
         </div>
     </footer>
-    <div class="terms-modal-overlay" id="termsModal">
-        <div class="terms-modal">
-            <div class="terms-modal-header"><h3>Terms & Conditions</h3><button class="terms-modal-close" id="termsModalClose">&times;</button></div>
-            <div class="terms-modal-body">
-                <h4>1. Acceptance of Terms</h4><p>By accessing and using CURYENT, you agree to be bound by these Terms & Conditions.</p>
-                <h4>2. User Accounts</h4><p>You must provide accurate information and maintain account security.</p>
-                <h4>3. Services</h4><p>CURYENT connects event clients with service providers. We act as a platform only.</p>
-                <h4>4. Bookings and Payments</h4><p>Payments are processed through M-Pesa. Cancellation policies vary by provider.</p>
-                <h4>5. Code of Conduct</h4><p>Treat all users with respect. Harassment or fraud will result in account suspension.</p>
-                <h4>6. Privacy</h4><p>Your data is protected. We do not sell your information to third parties.</p>
-                <h4>7. Limitation of Liability</h4><p>CURYENT is not liable for disputes between clients and providers.</p>
-                <h4>8. Contact</h4><p>For questions, contact us at dijayberry@curyent.com.</p>
-            </div>
-            <div class="terms-modal-footer"><button id="termsModalAccept">I Understand</button></div>
-        </div>
-    </div>
+    {% include 'terms_modal.html' %}
     <script>
         (function(){var m=document.getElementById('termsModal'),c=document.getElementById('termsModalClose'),a=document.getElementById('termsModalAccept'),t=document.getElementById('footer-terms-link'),p=document.getElementById('footer-privacy-link');function o(e){e.preventDefault();m.classList.add('show')}function h(){m.classList.remove('show')}if(t)t.addEventListener('click',o);if(p)p.addEventListener('click',o);if(c)c.addEventListener('click',h);if(a)a.addEventListener('click',h);if(m)m.addEventListener('click',function(e){if(e.target===m)h()})})();
     </script>
