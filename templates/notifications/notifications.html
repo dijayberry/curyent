@@ -22,6 +22,7 @@
 
         <div class="notif-header-center">
             <h1 class="notif-title"><i class="fas fa-bell"></i> Notifications</h1>
+            <span class="notif-unread-count" id="notif-unread-count" style="display:none;">0 New</span>
         </div>
 
         <div class="notif-actions">
@@ -349,11 +350,16 @@
 
         // Update unread actions and installed-app badge
         function updateUnreadCount(count) {
+            const countEl = document.getElementById('notif-unread-count');
             const markAllBtn = document.getElementById('mark-all-read');
+            count = Number(count) || 0;
 
             if (count > 0) {
+                countEl.textContent = count + ' New';
+                countEl.style.display = 'inline';
                 markAllBtn.style.display = 'inline-flex';
             } else {
+                countEl.style.display = 'none';
                 markAllBtn.style.display = 'none';
             }
 

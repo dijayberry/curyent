@@ -36,7 +36,7 @@ class PwaControlTests(unittest.TestCase):
         service_worker = (ROOT / 'static' / 'service-worker.js').read_text(encoding='utf-8')
         self.assertIn("var CACHE_NAME = 'curyent-static-v6';", service_worker)
 
-    def test_unread_notification_count_is_only_shown_on_installed_app_icon(self):
+    def test_unread_notification_count_is_shown_on_page_and_installed_app_icon(self):
         home_template = (ROOT / 'templates' / 'home' / 'home.html').read_text(encoding='utf-8')
         notifications_template = (ROOT / 'templates' / 'notifications' / 'notifications.html').read_text(encoding='utf-8')
 
@@ -44,8 +44,9 @@ class PwaControlTests(unittest.TestCase):
         self.assertIn('id="chat-badge-mobile"', home_template)
         self.assertNotIn('id="notif-badge-desktop"', home_template)
         self.assertNotIn('id="notif-badge-mobile"', home_template)
-        self.assertNotIn('id="notif-unread-count"', notifications_template)
-        self.assertNotIn("badge.textContent = count > 99 ? '99+' : count", notifications_template)
+        self.assertIn('id="notif-unread-count"', notifications_template)
+        self.assertIn("countEl.textContent = count + ' New';", notifications_template)
+        self.assertIn("countEl.style.display = 'inline';", notifications_template)
         self.assertIn('window.curyentUpdateAppBadge(count)', notifications_template)
         self.assertIn('/static/js/pwa.js', notifications_template)
 
