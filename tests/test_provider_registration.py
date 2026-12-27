@@ -39,6 +39,7 @@ class ProviderRegistrationTests(unittest.TestCase):
         app.secret_key = 'test-secret'
         app.config['TESTING'] = True
         app.register_blueprint(account_module.account_bp)
+        self.app = app
         self.client = app.test_client()
 
     def _passkey_ticket(self, path, username, email):
@@ -109,7 +110,9 @@ class ProviderRegistrationTests(unittest.TestCase):
                     'profile_picture': (io.BytesIO(b'fake-image-bytes'), 'avatar.png'),
                 }
 
-                response = self.client.post(route, data=form_data, content_type='multipart/form-data')
+                # Each signup scenario represents a separate browser profile.
+                client = self.app.test_client()
+                response = client.post(route, data=form_data, content_type='multipart/form-data')
 
                 self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
                 self.assertTrue(response.json['success'])

@@ -126,7 +126,7 @@ def _get_access_token():
         return None
 
 
-def _send_stk_push(phone_number, amount, account_reference, transaction_desc):
+def _send_stk_push(phone_number, amount, account_reference, transaction_desc, callback_url=None):
     """Send STK Push and return Daraja's request IDs for callback matching."""
     import requests
 
@@ -159,7 +159,7 @@ def _send_stk_push(phone_number, amount, account_reference, transaction_desc):
             'PartyA': normalized_phone,
             'PartyB': MPESA_SHORT_CODE,
             'PhoneNumber': normalized_phone,
-            'CallBackURL': get_callback_url(),
+            'CallBackURL': callback_url or get_callback_url(),
             'AccountReference': account_reference,
             'TransactionDesc': transaction_desc
         }
@@ -196,7 +196,8 @@ def _send_stk_push(phone_number, amount, account_reference, transaction_desc):
         return {'success': False, 'message': 'Unable to send the M-Pesa payment prompt.'}
 
 
-def initiate_stk_push(phone_number, amount, account_reference='CURYENT', transaction_desc='Booking Payment', booking_id=None):
+def initiate_stk_push(phone_number, amount, account_reference='CURYENT', transaction_desc='Booking Payment',
+                      booking_id=None, callback_url=None):
     """
     Initiate an STK Push (Lipa Na M-Pesa) for a booking payment.
 
@@ -225,7 +226,7 @@ def initiate_stk_push(phone_number, amount, account_reference='CURYENT', transac
     normalized_phone = normalize_phone_number(phone_number)
     print(f'[M-Pesa STK] Initiating STK Push for {normalized_phone}, amount: KES {amount}')
 
-    result = _send_stk_push(phone_number, amount, account_reference, transaction_desc)
+    result = _send_stk_push(phone_number, amount, account_reference, transaction_desc, callback_url=callback_url)
     if not result.get('success'):
         return result
 

@@ -366,6 +366,22 @@
             if (window.curyentUpdateAppBadge) window.curyentUpdateAppBadge(count);
         }
 
+        async function refreshUnreadCount() {
+            if (!isLoggedIn) return;
+
+            try {
+                const response = await fetch('/api/notifications/unread-count', {
+                    credentials: 'same-origin',
+                    cache: 'no-store'
+                });
+                if (!response.ok) throw new Error('Unread count request failed');
+                const data = await response.json();
+                if (data.success) updateUnreadCount(data.unread_count);
+            } catch (err) {
+                console.error('Failed to refresh unread notification count:', err);
+            }
+        }
+
         // Load notifications from API
         async function loadNotifications() {
             if (!isLoggedIn) {
@@ -373,6 +389,8 @@
                 document.getElementById('notif-login-required').style.display = 'flex';
                 return;
             }
+
+            refreshUnreadCount();
 
             try {
                 const response = await fetch('/api/notifications');
@@ -386,13 +404,6 @@
                     })).filter(group => group.notifications.length > 0);
 
                     renderNotifications(filteredGroups);
-
-                    // Load unread count
-                    const countResp = await fetch('/api/notifications/unread-count');
-                    const countData = await countResp.json();
-                    if (countData.success) {
-                        updateUnreadCount(countData.unread_count);
-                    }
 
                     document.getElementById('notif-loading').style.display = 'none';
                 } else {
@@ -416,9 +427,7 @@
                     if (dot) dot.remove();
                 }
                 // Refresh unread count
-                const resp = await fetch('/api/notifications/unread-count');
-                const data = await resp.json();
-                if (data.success) updateUnreadCount(data.unread_count);
+                await refreshUnreadCount();
                 return true;
             } catch (err) {
                 console.error('Failed to mark as read:', err);
@@ -465,9 +474,7 @@
                     }, 300);
                 }
                 // Refresh unread count
-                const resp = await fetch('/api/notifications/unread-count');
-                const data = await resp.json();
-                if (data.success) updateUnreadCount(data.unread_count);
+                await refreshUnreadCount();
             } catch (err) {
                 console.error('Failed to dismiss notification:', err);
             }
@@ -510,14 +517,7 @@
 
         // Poll for new notifications every 30 seconds
         setInterval(() => {
-            if (isLoggedIn) {
-                fetch('/api/notifications/unread-count')
-                    .then(r => r.json())
-                    .then(data => {
-                        if (data.success) updateUnreadCount(data.unread_count);
-                    })
-                    .catch(() => {});
-            }
+            refreshUnreadCount();
         }, 30000);
     </script>
 

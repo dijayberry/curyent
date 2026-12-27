@@ -34,7 +34,7 @@ class PwaControlTests(unittest.TestCase):
         self.assertIn('if (!isStandalone || document.visibilityState === \'hidden\') return;', sync_function)
 
         service_worker = (ROOT / 'static' / 'service-worker.js').read_text(encoding='utf-8')
-        self.assertIn("var CACHE_NAME = 'curyent-static-v6';", service_worker)
+        self.assertIn("var CACHE_NAME = 'curyent-static-v7';", service_worker)
 
     def test_unread_notification_count_is_shown_on_page_and_installed_app_icon(self):
         home_template = (ROOT / 'templates' / 'home' / 'home.html').read_text(encoding='utf-8')

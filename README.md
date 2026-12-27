@@ -166,7 +166,7 @@ The following environment variables can be configured:
 | `MPESA_SHORT_CODE` | M-Pesa shortcode for payments | Required for M-Pesa payments |
 | `MPESA_PASSKEY` | M-Pesa STK Push passkey | Required for STK Push payments |
 | `MPESA_ENVIRONMENT` | `sandbox` or `production` (defaults to `sandbox`) | Optional |
-| `MPESA_CALLBACK_URL` | Public HTTPS base URL for STK and B2C callbacks (for example `https://www.curyent.com/api/mpesa/callback`) | Optional; required for scheduled payouts if the canonical domain is not used |
+| `MPESA_CALLBACK_URL` | Public HTTPS URL for booking STK and B2C callbacks (for example `https://www.curyent.com/api/mpesa/callback`) | Optional; required for scheduled payouts if the canonical domain is not used |
 | `MPESA_B2C_INITIATOR_NAME` | M-Pesa B2C initiator name | Required for B2C payouts |
 | `MPESA_B2C_SECURITY_CREDENTIAL` | Encrypted M-Pesa B2C security credential | Required for B2C payouts |
 | `SECRET_KEY` | Unique random Flask signing key; configure it outside source control | Required |
@@ -175,6 +175,12 @@ The following environment variables can be configured:
 | `WEBPUSH_VAPID_PUBLIC_KEY` | Public VAPID key used by installed apps to subscribe | Required for background push |
 | `WEBPUSH_VAPID_PRIVATE_KEY` | Private VAPID key; keep secret and out of Git | Required for background push |
 | `WEBPUSH_VAPID_SUBJECT` | Contact URI for the push service (for example `mailto:dijayberry@curyent.com`) | Optional |
+
+### Browser-profile account allowance
+
+Each browser profile may register its first three accounts free. From deployment onward, CURYENT stores a random, HttpOnly browser-profile cookie and links newly registered accounts to its hash; pre-existing accounts are not retroactively counted. This is a practical browser-profile limit, not a physical-device lock: clearing site data, changing browsers, or using another profile can create a separate allowance. Signing out does not clear the profile cookie, and accounts already created remain usable after a paid pass expires.
+
+Before creating an account beyond the free allowance, the signup form asks the user to confirm a one-time KSh 133 M-Pesa STK Push. A verified successful callback for exactly KSh 133 grants 30 days from the payment confirmation time; the pass does not auto-renew. After expiry, the existing accounts remain accessible, but another account cannot be registered on that profile until payment is confirmed. No simulated or sandbox payment can activate a pass: this feature requires valid Daraja credentials with `MPESA_ENVIRONMENT=production`. The callback endpoint is `https://www.curyent.com/api/mpesa/device-subscription/callback` and must be reachable over HTTPS. A prompt request or client-side success message alone does not activate the pass.
 
 ### Provider payout confirmation
 

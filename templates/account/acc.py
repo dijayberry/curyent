@@ -1,5 +1,6 @@
-from flask import Blueprint, render_template, jsonify, request, session, redirect, url_for
+from flask import Blueprint, current_app, render_template, jsonify, request, session, redirect, url_for
 from functools import wraps
+import hashlib
 import json
 import math
 import os
@@ -11,6 +12,8 @@ import templates.account.db as db
 import templates.account.whatsapp as whatsapp
 
 account_bp = Blueprint('account', __name__)
+DEVICE_COOKIE_NAME = 'curyent_device_id'
+DEVICE_COOKIE_MAX_AGE = 365 * 24 * 60 * 60
 
 REGISTRATION_PATHS = {
     '/account/client', '/account/djs', '/account/venue',
@@ -82,11 +85,44 @@ def calculate_dj_event_rate(daily_rate, form, files):
     return daily_rate + equipment_total
 
 
+@account_bp.before_app_request
+def load_device_profile():
+    token = request.cookies.get(DEVICE_COOKIE_NAME, '')
+    if not re.fullmatch(r'[A-Za-z0-9_-]{40,64}', token):
+        token = secrets.token_urlsafe(32)
+        request.environ['curyent.new_device_cookie'] = True
+    request.environ['curyent.device_token'] = token
+    request.environ['curyent.device_hash'] = hashlib.sha256(token.encode('utf-8')).hexdigest()
+
+
+@account_bp.after_app_request
+def save_device_profile_cookie(response):
+    if request.environ.get('curyent.new_device_cookie'):
+        response.set_cookie(
+            DEVICE_COOKIE_NAME,
+            request.environ['curyent.device_token'],
+            max_age=DEVICE_COOKIE_MAX_AGE,
+            httponly=True,
+            secure=request.is_secure or current_app.config.get('SESSION_COOKIE_SECURE', False),
+            samesite='Lax',
+            path='/',
+        )
+    return response
+
+
 def require_webauthn_registration(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
         if request.method != 'POST':
             return view(*args, **kwargs)
+        device_hash = request.environ.get('curyent.device_hash')
+        request.environ['curyent.registration_device_hash'] = device_hash
+        if not db.get_device_account_status(device_hash)['can_create_account']:
+            return jsonify({
+                'success': False,
+                'subscription_required': True,
+                'message': 'This browser profile has used its three free accounts. Pay KSh 133 for 30 days to add another account.',
+            }), 402
         ticket = request.form.get('webauthn_ticket', '')
         if not db.validate_webauthn_registration(
                 ticket, request.form.get('username', '').strip(),
@@ -96,7 +132,14 @@ def require_webauthn_registration(view):
                 'message': 'Complete passkey verification before creating your account.',
             }), 403
         request.environ['curyent.webauthn_ticket'] = ticket
-        return view(*args, **kwargs)
+        try:
+            return view(*args, **kwargs)
+        except db.DeviceAccountLimitError:
+            return jsonify({
+                'success': False,
+                'subscription_required': True,
+                'message': 'This browser profile needs an active KSh 133 monthly pass to add another account.',
+            }), 402
     return wrapped
 
 
@@ -233,6 +276,7 @@ def client():
         user_id = db.register_user(
             username, email, password, 'client', phone, location, profile_image, title=None,
             webauthn_ticket=request.environ.get('curyent.webauthn_ticket'), registration_path=request.path,
+            device_hash=request.environ.get('curyent.registration_device_hash'),
         )
 
         if user_id is None:
@@ -344,6 +388,7 @@ def djs():
         user_id = db.register_user(
             username, email, password, 'dj', phone, location, profile_image, title='DJ',
             webauthn_ticket=request.environ.get('curyent.webauthn_ticket'), registration_path=request.path,
+            device_hash=request.environ.get('curyent.registration_device_hash'),
         )
         
         if user_id is None:
@@ -433,6 +478,7 @@ def venue():
         user_id = db.register_user(
             username, email, password, 'venue', phone, location, profile_image, title='Venue Owner',
             webauthn_ticket=request.environ.get('curyent.webauthn_ticket'), registration_path=request.path,
+            device_hash=request.environ.get('curyent.registration_device_hash'),
         )
         
         if user_id is None:
@@ -501,6 +547,7 @@ def photographer():
         user_id = db.register_user(
             username, email, password, 'photographer', phone, location, profile_image, title='Photographer',
             webauthn_ticket=request.environ.get('curyent.webauthn_ticket'), registration_path=request.path,
+            device_hash=request.environ.get('curyent.registration_device_hash'),
         )
         
         if user_id is None:
@@ -569,6 +616,7 @@ def tents():
         user_id = db.register_user(
             username, email, password, 'tent', phone, location, profile_image, title='Tent Rental',
             webauthn_ticket=request.environ.get('curyent.webauthn_ticket'), registration_path=request.path,
+            device_hash=request.environ.get('curyent.registration_device_hash'),
         )
         
         if user_id is None:
@@ -655,6 +703,7 @@ def caterer():
         user_id = db.register_user(
             username, email, password, 'caterer', phone, location, profile_image, title='Caterer',
             webauthn_ticket=request.environ.get('curyent.webauthn_ticket'), registration_path=request.path,
+            device_hash=request.environ.get('curyent.registration_device_hash'),
         )
         
         if user_id is None:
@@ -730,6 +779,118 @@ def logi():
             return render_template('account/logi.html', error='Invalid password')
     
     return render_template('account/logi.html')
+
+
+@account_bp.route('/api/device-account-status', methods=['GET'])
+def device_account_status():
+    status = db.get_device_account_status(request.environ.get('curyent.device_hash'))
+    return jsonify({'success': True, **status})
+
+
+@account_bp.route('/api/device-subscription/start', methods=['POST'])
+def start_device_subscription():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'message': 'Enter the phone number for the M-Pesa prompt.'}), 400
+
+    status = db.get_device_account_status(request.environ.get('curyent.device_hash'))
+    if status['can_create_account']:
+        return jsonify({'success': True, 'already_allowed': True})
+
+    from templates.book import mpesa as mpesa_module
+
+    if not mpesa_module.is_configured() or mpesa_module.MPESA_ENVIRONMENT.lower() != 'production':
+        return jsonify({
+            'success': False,
+            'message': 'Monthly account passes are temporarily unavailable. Live M-Pesa production payments must be configured first.',
+        }), 503
+
+    phone, phone_message = normalize_phone(str(data.get('phone', '')).strip())
+    if phone is None:
+        return jsonify({'success': False, 'message': phone_message}), 400
+
+    device_hash = request.environ.get('curyent.device_hash')
+    payment = db.create_device_subscription_payment(device_hash, phone)
+    if not payment['eligible']:
+        return jsonify({'success': True, 'already_allowed': True})
+    if payment['existing']:
+        return jsonify({
+            'success': True,
+            'payment_id': payment['payment_id'],
+            'pending': True,
+            'message': 'A payment request is already being processed. Check your phone and wait for confirmation.',
+        })
+
+    result = mpesa_module.initiate_stk_push(
+        phone,
+        db.DEVICE_SUBSCRIPTION_AMOUNT,
+        account_reference='CURYENTPASS',
+        transaction_desc='CURYENT 30-day account pass',
+        callback_url=url_for('account.device_subscription_callback', _external=True, _scheme='https'),
+    )
+    if (not result.get('success') or result.get('simulated') or
+            not result.get('checkout_request_id') or not result.get('merchant_request_id')):
+        db.set_device_subscription_request(payment['payment_id'], None, None, False)
+        return jsonify({
+            'success': False,
+            'message': result.get('message', 'Could not start the M-Pesa payment. No pass was activated.'),
+        }), 502
+
+    if not db.set_device_subscription_request(
+            payment['payment_id'], result['checkout_request_id'], result['merchant_request_id'], True):
+        return jsonify({
+            'success': False,
+            'message': 'The payment request could not be recorded. Check your M-Pesa messages before retrying.',
+        }), 500
+
+    return jsonify({
+        'success': True,
+        'payment_id': payment['payment_id'],
+        'pending': True,
+        'message': 'M-Pesa accepted the prompt. Enter your PIN on your phone to complete payment.',
+    })
+
+
+@account_bp.route('/api/device-subscription/status/<payment_id>', methods=['GET'])
+def device_subscription_payment_status(payment_id):
+    payment = db.get_device_subscription_payment(
+        payment_id, request.environ.get('curyent.device_hash')
+    )
+    if not payment:
+        return jsonify({'success': False, 'message': 'Payment request not found.'}), 404
+    return jsonify({'success': True, **payment})
+
+
+@account_bp.route('/api/mpesa/device-subscription/callback', methods=['POST'])
+def device_subscription_callback():
+    """Activate a browser-profile pass only after a correlated successful STK callback."""
+    from templates.book import mpesa as mpesa_module
+
+    callback = mpesa_module.handle_stk_callback(request.get_json(silent=True))
+    if not callback.get('valid'):
+        return jsonify({'message': callback.get('message', 'Invalid STK callback')}), 400
+
+    callback_amount = None
+    if callback.get('success'):
+        try:
+            decimal_amount = Decimal(str(callback.get('amount')))
+            if decimal_amount.is_finite() and decimal_amount == decimal_amount.to_integral_value():
+                callback_amount = int(decimal_amount)
+        except (InvalidOperation, TypeError, ValueError, OverflowError):
+            pass
+
+    result = db.apply_device_subscription_callback(
+        callback['checkout_request_id'],
+        callback['merchant_request_id'],
+        callback['success'],
+        amount=callback_amount,
+        receipt_number=callback.get('receipt_number'),
+    )
+    if result.get('status') == 'amount_mismatch':
+        print('[M-Pesa Device Pass] Successful callback did not match the expected amount or receipt.')
+    elif result.get('status') == 'unknown':
+        print('[M-Pesa Device Pass] Received callback for an unknown payment request.')
+    return jsonify({'message': 'Callback received'}), 200
 
 
 @account_bp.route('/api/webauthn/register/options', methods=['POST'])

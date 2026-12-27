@@ -1,11 +1,44 @@
 import sqlite3
 import os
+import secrets
 import time
 from functools import wraps
 from werkzeug.security import generate_password_hash, check_password_hash
 
 # Database file path (centralized in base folder)
 DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'base', 'curyent.db')
+FREE_DEVICE_ACCOUNT_LIMIT = 3
+DEVICE_SUBSCRIPTION_AMOUNT = 133
+DEVICE_SUBSCRIPTION_SECONDS = 30 * 24 * 60 * 60
+
+
+class DeviceAccountLimitError(Exception):
+    """Raised when a browser profile has used its free account allowance."""
+
+
+def get_device_account_status(device_hash, now=None):
+    """Return the account count and current extra-account entitlement for a browser profile."""
+    if now is None:
+        now = time.time()
+    conn = get_db()
+    try:
+        account_count = conn.execute(
+            'SELECT COUNT(*) FROM device_account_links WHERE device_hash = ?', (device_hash,)
+        ).fetchone()[0]
+        subscription = conn.execute(
+            'SELECT expires_at FROM device_subscriptions WHERE device_hash = ?', (device_hash,)
+        ).fetchone()
+        expires_at = subscription['expires_at'] if subscription else None
+        active = expires_at is not None and expires_at > now
+        return {
+            'account_count': account_count,
+            'free_limit': FREE_DEVICE_ACCOUNT_LIMIT,
+            'subscription_active': active,
+            'expires_at': expires_at,
+            'can_create_account': account_count < FREE_DEVICE_ACCOUNT_LIMIT or active,
+        }
+    finally:
+        conn.close()
 
 
 def get_db():
@@ -159,6 +192,41 @@ def init_db():
         )
     ''')
 
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS device_account_links (
+            device_hash TEXT NOT NULL,
+            user_id INTEGER NOT NULL,
+            created_at REAL NOT NULL,
+            PRIMARY KEY (device_hash, user_id),
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+    ''')
+
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS device_subscriptions (
+            device_hash TEXT PRIMARY KEY,
+            expires_at REAL NOT NULL,
+            paid_at REAL NOT NULL,
+            last_payment_id TEXT NOT NULL
+        )
+    ''')
+
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS device_subscription_payments (
+            payment_id TEXT PRIMARY KEY,
+            device_hash TEXT NOT NULL,
+            phone TEXT NOT NULL,
+            expected_amount INTEGER NOT NULL,
+            checkout_request_id TEXT UNIQUE,
+            merchant_request_id TEXT,
+            status TEXT NOT NULL,
+            callback_amount INTEGER,
+            receipt_number TEXT,
+            created_at REAL NOT NULL,
+            paid_at REAL
+        )
+    ''')
+
     # Create event_venues table for venue data
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS event_venues (
@@ -235,6 +303,147 @@ def init_db():
     conn.close()
 
 
+def create_device_subscription_payment(device_hash, phone, now=None):
+    """Reserve one subscription payment, reusing an existing unresolved request."""
+    if now is None:
+        now = time.time()
+    conn = get_db()
+    try:
+        conn.execute('BEGIN IMMEDIATE')
+        account_count = conn.execute(
+            'SELECT COUNT(*) FROM device_account_links WHERE device_hash = ?', (device_hash,)
+        ).fetchone()[0]
+        subscription = conn.execute(
+            'SELECT expires_at FROM device_subscriptions WHERE device_hash = ?', (device_hash,)
+        ).fetchone()
+        if account_count < FREE_DEVICE_ACCOUNT_LIMIT or (
+                subscription and subscription['expires_at'] > now):
+            conn.commit()
+            return {'eligible': False, 'can_create_account': True}
+
+        pending = conn.execute('''
+            SELECT payment_id, status FROM device_subscription_payments
+            WHERE device_hash = ? AND status IN ('initiating', 'pending')
+            ORDER BY created_at DESC LIMIT 1
+        ''', (device_hash,)).fetchone()
+        if pending:
+            conn.commit()
+            return {
+                'eligible': True,
+                'payment_id': pending['payment_id'],
+                'existing': True,
+                'status': pending['status'],
+            }
+
+        payment_id = secrets.token_urlsafe(24)
+        conn.execute('''
+            INSERT INTO device_subscription_payments
+                (payment_id, device_hash, phone, expected_amount, status, created_at)
+            VALUES (?, ?, ?, ?, 'initiating', ?)
+        ''', (payment_id, device_hash, phone, DEVICE_SUBSCRIPTION_AMOUNT, now))
+        conn.commit()
+        return {'eligible': True, 'payment_id': payment_id, 'existing': False, 'status': 'initiating'}
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def set_device_subscription_request(payment_id, checkout_request_id, merchant_request_id, accepted):
+    """Store Daraja identifiers for a prompt or mark a rejected request as failed."""
+    conn = get_db()
+    try:
+        cursor = conn.execute('''
+            UPDATE device_subscription_payments
+            SET checkout_request_id = ?, merchant_request_id = ?, status = ?
+            WHERE payment_id = ? AND status = 'initiating'
+        ''', (checkout_request_id, merchant_request_id, 'pending' if accepted else 'failed', payment_id))
+        conn.commit()
+        return cursor.rowcount == 1
+    finally:
+        conn.close()
+
+
+def get_device_subscription_payment(payment_id, device_hash):
+    """Return a payment only to the browser profile that initiated it."""
+    conn = get_db()
+    try:
+        row = conn.execute('''
+            SELECT payment_id, status, expected_amount, callback_amount, receipt_number, paid_at
+            FROM device_subscription_payments
+            WHERE payment_id = ? AND device_hash = ?
+        ''', (payment_id, device_hash)).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def apply_device_subscription_callback(checkout_request_id, merchant_request_id, success,
+                                       amount=None, receipt_number=None, now=None):
+    """Correlate a Daraja callback and grant one idempotent 30-day device pass."""
+    if now is None:
+        now = time.time()
+    conn = get_db()
+    try:
+        conn.execute('BEGIN IMMEDIATE')
+        payment = conn.execute('''
+            SELECT * FROM device_subscription_payments WHERE checkout_request_id = ?
+        ''', (checkout_request_id,)).fetchone()
+        if not payment:
+            conn.rollback()
+            return {'valid': False, 'status': 'unknown'}
+        if payment['merchant_request_id'] != merchant_request_id:
+            conn.rollback()
+            return {'valid': False, 'status': 'request_mismatch'}
+        if payment['status'] != 'pending':
+            conn.commit()
+            return {'valid': True, 'status': payment['status']}
+
+        if not success:
+            conn.execute('''
+                UPDATE device_subscription_payments SET status = 'failed'
+                WHERE payment_id = ? AND status = 'pending'
+            ''', (payment['payment_id'],))
+            conn.commit()
+            return {'valid': True, 'status': 'failed'}
+
+        if amount != payment['expected_amount'] or not receipt_number:
+            conn.execute('''
+                UPDATE device_subscription_payments
+                SET status = 'amount_mismatch', callback_amount = ?, receipt_number = ?
+                WHERE payment_id = ? AND status = 'pending'
+            ''', (amount, str(receipt_number) if receipt_number else None, payment['payment_id']))
+            conn.commit()
+            return {'valid': True, 'status': 'amount_mismatch'}
+
+        conn.execute('''
+            UPDATE device_subscription_payments
+            SET status = 'paid', callback_amount = ?, receipt_number = ?, paid_at = ?
+            WHERE payment_id = ? AND status = 'pending'
+        ''', (amount, str(receipt_number), now, payment['payment_id']))
+        conn.execute('''
+            INSERT INTO device_subscriptions (device_hash, expires_at, paid_at, last_payment_id)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(device_hash) DO UPDATE SET
+                expires_at = excluded.expires_at,
+                paid_at = excluded.paid_at,
+                last_payment_id = excluded.last_payment_id
+        ''', (payment['device_hash'], now + DEVICE_SUBSCRIPTION_SECONDS, now, payment['payment_id']))
+        conn.commit()
+        return {
+            'valid': True,
+            'status': 'paid',
+            'device_hash': payment['device_hash'],
+            'expires_at': now + DEVICE_SUBSCRIPTION_SECONDS,
+        }
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def username_exists(username):
     """Check if a username already exists in the database."""
     conn = get_db()
@@ -256,7 +465,7 @@ def email_exists(email):
 
 
 def register_user(username, email, password, role, phone=None, location=None, profile_image=None, title='',
-                  webauthn_ticket=None, registration_path=None):
+                  webauthn_ticket=None, registration_path=None, device_hash=None):
     """Register a user only when its verified passkey ticket is valid."""
     if not webauthn_ticket or not registration_path:
         return None
@@ -267,6 +476,7 @@ def register_user(username, email, password, role, phone=None, location=None, pr
     conn = get_db()
     cursor = conn.cursor()
     try:
+        cursor.execute('BEGIN IMMEDIATE')
         cursor.execute('''
             SELECT * FROM webauthn_registration_challenges
             WHERE ticket = ? AND verified = 1 AND expires_at > ?
@@ -278,6 +488,19 @@ def register_user(username, email, password, role, phone=None, location=None, pr
             conn.rollback()
             conn.close()
             return None
+
+        if device_hash:
+            account_count = cursor.execute(
+                'SELECT COUNT(*) FROM device_account_links WHERE device_hash = ?', (device_hash,)
+            ).fetchone()[0]
+            subscription = cursor.execute(
+                'SELECT expires_at FROM device_subscriptions WHERE device_hash = ?', (device_hash,)
+            ).fetchone()
+            if account_count >= FREE_DEVICE_ACCOUNT_LIMIT and not (
+                    subscription and subscription['expires_at'] > time.time()):
+                conn.rollback()
+                conn.close()
+                raise DeviceAccountLimitError('The browser profile needs an active monthly pass to add another account.')
 
         cursor.execute(
             'INSERT INTO users (username, email, password, role, title, phone, location, profile_image) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -293,6 +516,11 @@ def register_user(username, email, password, role, phone=None, location=None, pr
               pending_registration['credential_public_key'], pending_registration['user_handle'],
               pending_registration['sign_count'], pending_registration['transports']))
         cursor.execute('DELETE FROM webauthn_registration_challenges WHERE ticket = ?', (webauthn_ticket,))
+        if device_hash:
+            cursor.execute('''
+                INSERT INTO device_account_links (device_hash, user_id, created_at)
+                VALUES (?, ?, ?)
+            ''', (device_hash, user_id, time.time()))
 
         conn.commit()
         conn.close()

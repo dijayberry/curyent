@@ -88,6 +88,15 @@ class TermsModalTests(unittest.TestCase):
         self.assertIn('window.print()', script)
         self.assertIn('CURYENT_Terms_and_Conditions.txt', script)
 
+    def test_device_account_pass_terms_disclose_price_duration_and_browser_profile_limit(self):
+        partial = (PROJECT_ROOT / 'templates' / 'terms_modal.html').read_text(encoding='utf-8')
+
+        self.assertIn('KSh 133', partial)
+        self.assertIn('30-day pass', partial)
+        self.assertIn('does not renew automatically', partial)
+        self.assertIn('browser-profile cookie', partial)
+        self.assertIn('existing accounts remain available for sign-in', partial)
+
 
 if __name__ == '__main__':
     unittest.main()

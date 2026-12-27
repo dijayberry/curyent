@@ -456,6 +456,7 @@ def delete_user(user_id):
     try:
         conn = main_db.get_db()
         cursor = conn.cursor()
+        cursor.execute('DELETE FROM device_account_links WHERE user_id = ?', (user_id,))
         cursor.execute('DELETE FROM users WHERE id = ?', (user_id,))
         conn.commit()
         conn.close()

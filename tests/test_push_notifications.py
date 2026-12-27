@@ -124,6 +124,26 @@ class PushNotificationTests(unittest.TestCase):
         unread_counts = [call.args[1]['unread_count'] for call in send_push.call_args_list]
         self.assertEqual(unread_counts, [1, 2])
 
+    def test_unread_count_endpoint_returns_the_current_users_unread_total(self):
+        with patch.object(notifications, 'send_web_push_notification'):
+            notifications.create_notification(7, 'Unread one', 'First')
+            read_id = notifications.create_notification(7, 'Read', 'Already read')
+            notifications.create_notification(8, 'Other user', 'Private')
+        notifications.mark_as_read(7, read_id)
+
+        response = self.client.get('/api/notifications/unread-count')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json, {'success': True, 'unread_count': 1})
+
+    def test_initial_unread_count_load_is_independent_of_notification_list(self):
+        template = (Path(__file__).parents[1] / 'templates' / 'notifications' / 'notifications.html').read_text(encoding='utf-8')
+        load_start = template.index('async function loadNotifications()')
+        count_refresh = template.index('refreshUnreadCount();', load_start)
+        notification_list = template.index("fetch('/api/notifications')", load_start)
+
+        self.assertLess(count_refresh, notification_list)
+
     def test_latest_unread_endpoint_returns_current_users_latest_alert(self):
         with patch.object(notifications, 'send_web_push_notification'):
             notifications.create_notification(7, 'First', 'Earlier')
