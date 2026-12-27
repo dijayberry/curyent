@@ -2031,6 +2031,16 @@ body {
         align-items: flex-start;
     }
 
+    .booking-price-breakdown {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .booking-price-breakdown > span {
+        max-width: 100%;
+        overflow-wrap: anywhere;
+    }
+
     .booking-actions {
         flex-direction: column;
     }

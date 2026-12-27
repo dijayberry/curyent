@@ -197,9 +197,7 @@
                             <span class="multi-badge"><i class="fas fa-tags"></i> Multi-booking discount</span>
                             {% endif %}
                             <span>Booking amount: KES {{ booking['booking_amount'] | int }}</span>
-                            {% if booking['discount_amount'] > 0 %}
-                            <span class="discount-banner">🎉 Discount off ({{ '%.1f' | format(booking['discount_display_percentage']) }}%): KES {{ booking['discount_amount'] | int }}</span>
-                            {% endif %}
+                            <span class="discount-banner">{% if booking['discount_amount'] > 0 %}🎉 {% endif %}Discount off ({{ '%.1f' | format(booking['discount_display_percentage']) }}%): KES {{ booking['discount_amount'] | int }}</span>
                             <span class="final-price">Total amount: KES {{ booking['total_amount'] | int }}</span>
                         </div>
                         {% if booking['celebration_type'] %}
@@ -367,9 +365,7 @@
                             <span class="multi-badge"><i class="fas fa-tags"></i> Multi-booking discount</span>
                             {% endif %}
                             <span>Booking amount: KES {{ booking['booking_amount'] | int }}</span>
-                            {% if booking['discount_amount'] > 0 %}
-                            <span class="discount-banner">🎉 Discount off ({{ '%.1f' | format(booking['discount_display_percentage']) }}%): KES {{ booking['discount_amount'] | int }}</span>
-                            {% endif %}
+                            <span class="discount-banner">{% if booking['discount_amount'] > 0 %}🎉 {% endif %}Discount off ({{ '%.1f' | format(booking['discount_display_percentage']) }}%): KES {{ booking['discount_amount'] | int }}</span>
                             <span class="final-price">Total amount: KES {{ booking['total_amount'] | int }}</span>
                         </div>
                         {% if booking['celebration_type'] %}

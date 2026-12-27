@@ -190,6 +190,28 @@ class BookingPageTests(unittest.TestCase):
         self.assertIn(b'\xf0\x9f\x8e\x89 Discount off (5.0%): KES 61', provider_page.data)
         self.assertIn(b'Total amount: KES 1159', provider_page.data)
 
+    def test_booking_page_shows_all_price_labels_when_no_discount_applies(self):
+        with self.client.session_transaction() as session:
+            session['user_id'] = self.client_user_id
+
+        response = self.client.post('/api/book', json={
+            'booked_id': self.provider_id,
+            'booked_role': 'photographer',
+            'event_start_date': '2026-03-10',
+            'celebration_type': 'Wedding',
+            'celebration_title': 'No discount wedding',
+            'venue_location': 'Nairobi',
+            'start_time': '10:00',
+            'end_time': '18:00',
+            'attendees_count': 100,
+        })
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        booking_page = self.client.get('/bookings')
+        self.assertIn(b'Booking amount: KES 18300', booking_page.data)
+        self.assertIn(b'Discount off (0.0%): KES 0', booking_page.data)
+        self.assertIn(b'Total amount: KES 18300', booking_page.data)
+
     def test_billable_days_count_started_24_hour_periods(self):
         cases = [
             ('2026-03-10', '2026-03-11', '10:00', '09:00', 1),
