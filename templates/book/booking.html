@@ -198,9 +198,9 @@
                             {% endif %}
                             <span>Booking amount: KES {{ booking['booking_amount'] | int }}</span>
                             {% if booking['discount_amount'] > 0 %}
-                            <span class="discount-banner">🎉 Discount applied ({{ '%.1f' | format(booking['discount_display_percentage']) }}%): KES {{ booking['discount_amount'] | int }}</span>
+                            <span class="discount-banner">🎉 Discount off ({{ '%.1f' | format(booking['discount_display_percentage']) }}%): KES {{ booking['discount_amount'] | int }}</span>
                             {% endif %}
-                            <span class="final-price">Total paid: KES {{ booking['total_amount'] | int }}</span>
+                            <span class="final-price">Total amount: KES {{ booking['total_amount'] | int }}</span>
                         </div>
                         {% if booking['celebration_type'] %}
                         <div class="booking-celebration-type">
@@ -368,9 +368,9 @@
                             {% endif %}
                             <span>Booking amount: KES {{ booking['booking_amount'] | int }}</span>
                             {% if booking['discount_amount'] > 0 %}
-                            <span class="discount-banner">🎉 Discount applied ({{ '%.1f' | format(booking['discount_display_percentage']) }}%): KES {{ booking['discount_amount'] | int }}</span>
+                            <span class="discount-banner">🎉 Discount off ({{ '%.1f' | format(booking['discount_display_percentage']) }}%): KES {{ booking['discount_amount'] | int }}</span>
                             {% endif %}
-                            <span class="final-price">Total paid: KES {{ booking['total_amount'] | int }}</span>
+                            <span class="final-price">Total amount: KES {{ booking['total_amount'] | int }}</span>
                         </div>
                         {% if booking['celebration_type'] %}
                         <div class="booking-celebration-type">
