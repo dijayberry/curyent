@@ -12,6 +12,7 @@ Booking lifecycle:
 import sqlite3
 import os
 from datetime import datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from flask import Blueprint, render_template, jsonify, request, session
 
 # Booking database file path (separate from curyent.db)
@@ -216,6 +217,21 @@ def init_book_db():
         )
     ''')
 
+    # STK Push requests link Daraja callbacks to the booking that initiated payment.
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS mpesa_stk_requests (
+            checkout_request_id TEXT PRIMARY KEY,
+            merchant_request_id TEXT NOT NULL,
+            booking_id INTEGER NOT NULL,
+            expected_amount INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            mpesa_receipt_number TEXT,
+            callback_amount INTEGER,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (booking_id) REFERENCES bookings(id)
+        )
+    ''')
+
     # Service approval requests table
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS service_approvals (
@@ -294,6 +310,38 @@ def ensure_book_db_initialized():
     Do NOT call at import time — it causes database locks with Flask debug mode."""
     init_book_db()
     sync_users_to_book_db()
+
+
+def record_mpesa_stk_request(booking_id, amount, payment_result):
+    """Persist Daraja's request IDs so its later STK callback maps to one booking."""
+    checkout_request_id = payment_result.get('checkout_request_id')
+    merchant_request_id = payment_result.get('merchant_request_id')
+    if not checkout_request_id or not merchant_request_id:
+        return False
+
+    conn = None
+    try:
+        expected_amount = int(amount)
+        conn = get_book_db()
+        conn.execute('''
+            INSERT INTO mpesa_stk_requests (
+                checkout_request_id, merchant_request_id, booking_id, expected_amount
+            ) VALUES (?, ?, ?, ?)
+        ''', (str(checkout_request_id), str(merchant_request_id), booking_id, expected_amount))
+        conn.commit()
+        return True
+    except Exception as e:
+        print(f'[M-Pesa STK] Could not record payment request for booking {booking_id}: {e}')
+        return False
+    finally:
+        if conn:
+            conn.close()
+
+
+def public_mpesa_result(payment_result):
+    """Hide provider request IDs; only the server needs them to match callbacks."""
+    private_fields = {'checkout_request_id', 'merchant_request_id'}
+    return {key: value for key, value in payment_result.items() if key not in private_fields}
 
 
 def can_book(booker_id, booked_id, booked_role):
@@ -1122,11 +1170,13 @@ def accept_booking(booking_id):
             transaction_desc=f'Booking for {booking["celebration_title"]}',
             booking_id=booking_id
         )
+        if mpesa_result.get('success') and not mpesa_result.get('simulated'):
+            record_mpesa_stk_request(booking_id, booking['total_amount'], mpesa_result)
 
     return jsonify({
         'success': True,
         'message': 'Booking accepted successfully — payment prompt sent to ' + booker_username,
-        'payment': mpesa_result
+        'payment': public_mpesa_result(mpesa_result)
     })
 
 
@@ -1185,11 +1235,19 @@ def initiate_payment(booking_id):
         booking_id=booking_id
     )
 
+    if mpesa_result.get('success') and not mpesa_result.get('simulated'):
+        if not record_mpesa_stk_request(booking_id, booking['total_amount'], mpesa_result):
+            return jsonify({
+                'success': False,
+                'message': 'M-Pesa accepted the payment request, but CURYENT could not record it. Contact support before trying again.',
+                'payment': public_mpesa_result(mpesa_result),
+            }), 503
+
     if mpesa_result.get('success'):
         return jsonify({
             'success': True,
             'message': 'Payment request sent to your phone. Please enter your M-Pesa PIN.',
-            'payment': mpesa_result
+            'payment': public_mpesa_result(mpesa_result)
         })
     else:
         return jsonify({
@@ -2022,65 +2080,149 @@ def list_profiles():
 # =========================
 
 @book_bp.route('/api/mpesa/callback', methods=['POST'])
-def mpesa_c2b_callback():
-    """Handle C2B callback from M-Pesa after customer completes STK Push payment."""
+def mpesa_stk_callback():
+    """Handle Daraja's STK Push callback and update its matching booking once."""
     data = request.get_json(silent=True)
-    if not data:
-        return jsonify({'message': 'No data received'}), 400
+    result = mpesa_module.handle_stk_callback(data)
+    if not result.get('valid'):
+        return jsonify({'message': result.get('message', 'Invalid STK callback')}), 400
 
-    # Process the callback
-    result = mpesa_module.handle_c2b_callback(data)
+    conn = get_book_db()
+    cursor = conn.cursor()
+    cursor.execute('''
+        SELECT * FROM mpesa_stk_requests WHERE checkout_request_id = ?
+    ''', (result['checkout_request_id'],))
+    payment_request = cursor.fetchone()
+    if not payment_request:
+        conn.close()
+        print('[M-Pesa Callback] Received callback for an unknown checkout request')
+        return jsonify({'message': 'Callback received'}), 200
 
-    if result.get('success'):
-        # Extract BillNumber (AccountReference) to find the booking
-        bill_number = data.get('BillNumber', '')
-        transaction_id = data.get('TransactionID', '')
-        amount = data.get('Amount', 0)
+    if payment_request['merchant_request_id'] != result['merchant_request_id']:
+        conn.close()
+        print('[M-Pesa Callback] Merchant request ID did not match the saved request')
+        return jsonify({'message': 'Callback received'}), 200
 
-        # If BillNumber matches our format (CURYENT-<booking_id>), update booking status
-        if bill_number.startswith('CURYENT-'):
-            try:
-                booking_id = int(bill_number.split('-')[1])
-                conn = get_book_db()
-                cursor = conn.cursor()
-                cursor.execute('''
-                    SELECT b.*, bu.username as booker_username
-                    FROM bookings b
-                    JOIN users bu ON b.booker_id = bu.id
-                    WHERE b.id = ?
-                ''', (booking_id,))
-                booking = cursor.fetchone()
-                if booking:
-                    # Update booking to reflect payment received
-                    cursor.execute('''
-                        UPDATE bookings SET status = 'paid', approval_status = 'waiting_for_event'
-                        WHERE id = ? AND status IN ('pending', 'accepted')
-                    ''', (booking_id,))
-                    conn.commit()
-                    conn.close()
-                    print(f'[M-Pesa Callback] Booking {booking_id} marked as paid (KES {amount})')
+    if not result['success']:
+        cursor.execute('''
+            UPDATE mpesa_stk_requests SET status = 'failed'
+            WHERE checkout_request_id = ? AND status = 'pending'
+        ''', (result['checkout_request_id'],))
+        conn.commit()
+        conn.close()
+        print(f'[M-Pesa Callback] STK payment failed with result code {result["result_code"]}')
+        return jsonify({'message': 'Callback received'}), 200
 
-                    # Notify the provider that payment has been received
-                    booking_dict = dict(booking)
-                    booking_dict['status'] = 'paid'
-                    booking_dict['approval_status'] = 'waiting_for_event'
-                    try:
-                        noti_module.create_notification(
-                            user_id=booking['booked_id'],
-                            title='Payment received',
-                            message=f'{booking["booker_username"]} has completed payment for {booking["celebration_title"] or "the event"}. Please perform your service on the event day.',
-                            notification_type='payment_received',
-                            related_item_id=booking_id,
-                            priority='high',
-                            action_url=f'/bookings?tab=received&id={booking_id}',
-                            action_label='View Details'
-                        )
-                    except Exception:
-                        pass
-                    send_payment_approved_notification(booking_dict)
-            except Exception as e:
-                print(f'[M-Pesa Callback] Error updating booking: {e}')
+    try:
+        decimal_amount = Decimal(str(result['amount']))
+        if not decimal_amount.is_finite() or decimal_amount != decimal_amount.to_integral_value():
+            raise InvalidOperation
+        callback_amount = int(decimal_amount)
+    except (InvalidOperation, TypeError, ValueError):
+        conn.close()
+        print('[M-Pesa Callback] Successful callback did not contain a valid amount')
+        return jsonify({'message': 'Callback received'}), 200
 
+    receipt_number = result.get('receipt_number')
+    if not receipt_number:
+        conn.close()
+        print('[M-Pesa Callback] Successful callback did not contain an M-Pesa receipt')
+        return jsonify({'message': 'Callback received'}), 200
+    receipt_number = str(receipt_number)
+
+    if payment_request['status'] != 'pending':
+        conn.close()
+        return jsonify({'message': 'Callback received'}), 200
+
+    if callback_amount != payment_request['expected_amount']:
+        cursor.execute('''
+            UPDATE mpesa_stk_requests
+            SET status = 'amount_mismatch', callback_amount = ?, mpesa_receipt_number = ?
+            WHERE checkout_request_id = ? AND status = 'pending'
+        ''', (callback_amount, str(receipt_number), result['checkout_request_id']))
+        conn.commit()
+        conn.close()
+        print(f'[M-Pesa Callback] Amount mismatch for checkout request {result["checkout_request_id"]}')
+        return jsonify({'message': 'Callback received'}), 200
+
+    try:
+        cursor.execute('BEGIN IMMEDIATE')
+        cursor.execute('''
+            SELECT * FROM mpesa_stk_requests WHERE checkout_request_id = ?
+        ''', (result['checkout_request_id'],))
+        payment_request = cursor.fetchone()
+        if not payment_request or payment_request['status'] != 'pending':
+            conn.rollback()
+            conn.close()
+            return jsonify({'message': 'Callback received'}), 200
+
+        cursor.execute('''
+            SELECT b.*, bu.username AS booker_username
+            FROM bookings b
+            LEFT JOIN users bu ON b.booker_id = bu.id
+            WHERE b.id = ?
+        ''', (payment_request['booking_id'],))
+        booking = cursor.fetchone()
+        if not booking:
+            cursor.execute('''
+                UPDATE mpesa_stk_requests SET status = 'booking_not_found'
+                WHERE checkout_request_id = ?
+            ''', (result['checkout_request_id'],))
+            conn.commit()
+            conn.close()
+            return jsonify({'message': 'Callback received'}), 200
+
+        if booking['status'] not in ('pending', 'accepted'):
+            cursor.execute('''
+                UPDATE mpesa_stk_requests
+                SET status = 'duplicate_payment', callback_amount = ?, mpesa_receipt_number = ?
+                WHERE checkout_request_id = ?
+            ''', (callback_amount, str(receipt_number), result['checkout_request_id']))
+            conn.commit()
+            conn.close()
+            print(f'[M-Pesa Callback] Successful payment received for booking {booking["id"]} in state {booking["status"]}')
+            return jsonify({'message': 'Callback received'}), 200
+
+        cursor.execute('''
+            UPDATE bookings SET status = 'paid', approval_status = 'waiting_for_event'
+            WHERE id = ? AND status IN ('pending', 'accepted')
+        ''', (booking['id'],))
+        if cursor.rowcount != 1:
+            conn.rollback()
+            conn.close()
+            return jsonify({'message': 'Callback received'}), 200
+
+        cursor.execute('''
+            UPDATE mpesa_stk_requests
+            SET status = 'paid', callback_amount = ?, mpesa_receipt_number = ?
+            WHERE checkout_request_id = ? AND status = 'pending'
+        ''', (callback_amount, str(receipt_number), result['checkout_request_id']))
+        conn.commit()
+        booking_dict = dict(booking)
+        booking_dict['status'] = 'paid'
+        booking_dict['approval_status'] = 'waiting_for_event'
+    except Exception as e:
+        conn.rollback()
+        conn.close()
+        print(f'[M-Pesa Callback] Error updating booking: {e}')
+        return jsonify({'message': 'Callback received'}), 200
+
+    conn.close()
+    try:
+        noti_module.create_notification(
+            user_id=booking['booked_id'],
+            title='Payment received',
+            message=f'{booking["booker_username"] or "The client"} has completed payment for {booking["celebration_title"] or "the event"}. Please perform your service on the event day.',
+            notification_type='payment_received',
+            related_item_id=booking['id'],
+            priority='high',
+            action_url=f'/bookings?tab=received&id={booking["id"]}',
+            action_label='View Details'
+        )
+    except Exception:
+        pass
+    send_payment_approved_notification(booking_dict)
+    print(f'[M-Pesa Callback] Booking {booking["id"]} marked paid (KES {callback_amount})')
     return jsonify({'message': 'Callback received'}), 200
 
 

@@ -169,7 +169,7 @@ def get_user_profile(user_id):
             if 'total_per_event' in rd and 'daily_rate' not in rd:
                 rd['daily_rate'] = rd['total_per_event']
             profile['role_data'] = rd
-    elif role == 'event':
+    elif role in ('venue', 'event'):
         cursor.execute('SELECT * FROM event_venues WHERE user_id = ?', (user_id,))
         role_data = cursor.fetchone()
         if role_data:
@@ -392,7 +392,7 @@ def update_user_profile(user_id, data):
         if role == 'dj' and 'daily_rate' in data:
             cursor.execute('UPDATE dj_equipment SET total_per_event = ? WHERE user_id = ?',
                           (float(data['daily_rate']), user_id))
-        elif role == 'event' and 'daily_rate' in data:
+        elif role in ('venue', 'event') and 'daily_rate' in data:
             cursor.execute('UPDATE event_venues SET daily_rate = ? WHERE user_id = ?',
                           (float(data['daily_rate']), user_id))
         elif role == 'photographer' and 'daily_rate' in data:

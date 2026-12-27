@@ -2,9 +2,9 @@
 M-Pesa payment integration for CURYENT.
 
 Uses mpesa-python-sdk to handle:
-  - STK Push (Lipa Na M-Pesa) — customer pays when creating a booking
+  - STK Push (Lipa Na M-Pesa) — customer pays for a booking
   - B2C (Business to Customer) — provider receives payout after service approval
-  - C2B Callback — handles payment confirmation from M-Pesa
+  - STK Push callback — confirms customer payment from M-Pesa
 
 Configuration:
   Set the following environment variables:
@@ -13,7 +13,7 @@ Configuration:
     MPESA_SHORT_CODE        — Your Paybill/Till number
     MPESA_PASSKEY           — Your M-Pesa passkey for STK Push
     MPESA_ENVIRONMENT       — 'sandbox' (default) or 'production'
-    MPESA_CALLBACK_URL      — Public URL for C2B callback (e.g., https://yourdomain.com/api/mpesa/callback)
+    MPESA_CALLBACK_URL      — Public URL for STK callback (e.g., https://yourdomain.com/api/mpesa/callback)
 """
 import os
 import base64
@@ -127,20 +127,16 @@ def _get_access_token():
         return None
 
 
-def _send_stk_push_in_background(phone_number, amount, account_reference, transaction_desc, booking_id=None):
-    """
-    Background thread function to send STK Push using requests.
-    Runs asynchronously so it doesn't block the Flask request.
-    """
+def _send_stk_push(phone_number, amount, account_reference, transaction_desc):
+    """Send STK Push and return Daraja's request IDs for callback matching."""
     import requests
-    from datetime import datetime
 
     try:
         # Get access token
         access_token = _get_access_token()
         if not access_token:
             print('[M-Pesa STK] Failed to get access token')
-            return
+            return {'success': False, 'message': 'Unable to authenticate with M-Pesa.'}
 
         if MPESA_ENVIRONMENT == 'production':
             base_url = 'https://api.safaricom.co.ke/mpesa'
@@ -176,17 +172,29 @@ def _send_stk_push_in_background(phone_number, amount, account_reference, transa
             headers={'Authorization': f'Bearer {access_token}'},
             timeout=15
         )
+        response.raise_for_status()
 
         result = response.json()
-        if 'CheckoutRequestID' in result:
-            print(f'[M-Pesa STK] Push sent successfully. RequestID: {result["CheckoutRequestID"]}')
-            print(f'[M-Pesa STK] ResultCode: {result.get("ResultCode", "N/A")}')
-            print(f'[M-Pesa STK] ResultDesc: {result.get("ResultDesc", "N/A")}')
-        else:
-            print(f'[M-Pesa STK] Error: {result}')
+        checkout_request_id = result.get('CheckoutRequestID')
+        merchant_request_id = result.get('MerchantRequestID')
+        if str(result.get('ResponseCode', '')) != '0' or not checkout_request_id or not merchant_request_id:
+            print(f'[M-Pesa STK] Request rejected: {result.get("ResponseDescription", result.get("errorMessage", "Invalid Daraja response"))}')
+            return {
+                'success': False,
+                'message': result.get('ResponseDescription', result.get('errorMessage', 'M-Pesa rejected the payment request')),
+            }
+
+        print('[M-Pesa STK] Push accepted by Daraja.')
+        return {
+            'success': True,
+            'message': result.get('ResponseDescription', 'Payment prompt sent.'),
+            'checkout_request_id': checkout_request_id,
+            'merchant_request_id': merchant_request_id,
+        }
 
     except Exception as e:
         print(f'[M-Pesa STK] Failed to send STK Push: {str(e)}')
+        return {'success': False, 'message': 'Unable to send the M-Pesa payment prompt.'}
 
 
 def initiate_stk_push(phone_number, amount, account_reference='CURYENT', transaction_desc='Booking Payment', booking_id=None):
@@ -204,7 +212,8 @@ def initiate_stk_push(phone_number, amount, account_reference='CURYENT', transac
         booking_id: Optional booking ID for tracking
 
     Returns:
-        dict with 'success' (bool) and 'message' (str)
+        dict with 'success' and 'message'; successful requests also include
+        server-side request IDs used to match the asynchronous callback.
     """
     if not is_configured():
         print('[M-Pesa STK] Not configured — skipping STK Push (set your credentials)')
@@ -217,19 +226,15 @@ def initiate_stk_push(phone_number, amount, account_reference='CURYENT', transac
     normalized_phone = normalize_phone_number(phone_number)
     print(f'[M-Pesa STK] Initiating STK Push for {normalized_phone}, amount: KES {amount}')
 
-    # Send STK Push in a background thread so the API response is not blocked
-    thread = threading.Thread(
-        target=_send_stk_push_in_background,
-        args=(phone_number, amount, account_reference, transaction_desc, booking_id),
-        daemon=True
-    )
-    thread.start()
+    result = _send_stk_push(phone_number, amount, account_reference, transaction_desc)
+    if not result.get('success'):
+        return result
 
     return {
-        'success': True,
-        'message': 'M-Pesa payment prompt sent to your phone. Please enter your M-Pesa PIN to complete payment.',
+        **result,
+        'message': 'M-Pesa accepted the payment request. Enter your PIN on your phone to complete payment.',
         'phone': normalized_phone,
-        'amount': amount
+        'amount': amount,
     }
 
 
@@ -337,52 +342,43 @@ def initiate_b2c_payout(recipient_phone, amount, result_url=None, queue_time_url
     }
 
 
-def handle_c2b_callback(data):
-    """
-    Handle C2B callback from M-Pesa after a customer completes payment.
+def handle_stk_callback(data):
+    """Parse the nested Daraja STK Push callback payload."""
+    if not isinstance(data, dict):
+        return {'valid': False, 'message': 'Callback body must be a JSON object'}
 
-    M-Pesa sends a callback with transaction details. This function processes
-    the callback and returns the relevant data for updating booking status.
+    body = data.get('Body')
+    callback = body.get('stkCallback') if isinstance(body, dict) else None
+    if not isinstance(callback, dict):
+        return {'valid': False, 'message': 'Missing Body.stkCallback'}
 
-    Args:
-        data: The callback data from M-Pesa
+    checkout_request_id = callback.get('CheckoutRequestID')
+    merchant_request_id = callback.get('MerchantRequestID')
+    try:
+        result_code = int(callback['ResultCode'])
+    except (KeyError, TypeError, ValueError):
+        return {'valid': False, 'message': 'Missing or invalid STK result code'}
 
-    Returns:
-        dict with transaction details including result code and message
-    """
-    if not data:
-        return {'success': False, 'message': 'No callback data'}
+    metadata = callback.get('CallbackMetadata')
+    items = metadata.get('Item', []) if isinstance(metadata, dict) else []
+    details = {
+        item.get('Name'): item.get('Value')
+        for item in items
+        if isinstance(item, dict) and item.get('Name')
+    } if isinstance(items, list) else {}
 
-    # Extract transaction details from callback
-    # The callback structure varies between Validation and Confirmation
-    result_type = data.get('ResultType', 0)
-    result_code = data.get('ResultCode', 0)
-    result_desc = data.get('ResultDesc', '')
+    if not checkout_request_id or not merchant_request_id:
+        return {'valid': False, 'message': 'Missing STK request identifiers'}
 
-    # Confirmation callback (ResultType = 1)
-    if result_type == 1:
-        transaction = {
-            'result_code': result_code,
-            'result_desc': result_desc,
-            'transaction_id': data.get('TransactionID', ''),
-            'trade_type': data.get('TradeType', ''),
-            'amount': data.get('Amount', 0),
-            'sender_number': data.get('MSISDN', ''),
-            'bill_ref': data.get('BillNumber', ''),
-            'transaction_date': data.get('TransactionDate', 0),
-        }
-
-        # Check if payment was successful (ResultCode 0 = success)
-        if result_code == 0:
-            transaction['success'] = True
-            transaction['message'] = 'Payment confirmed'
-            print(f'[M-Pesa C2B] Payment confirmed: KES {transaction["amount"]} from {transaction["sender_number"]}')
-        else:
-            transaction['success'] = False
-            transaction['message'] = f'Payment failed: {result_desc}'
-            print(f'[M-Pesa C2B] Payment failed: {result_desc}')
-
-        return transaction
-    else:
-        print(f'[M-Pesa C2B] Non-confirmation callback received: {data}')
-        return {'success': False, 'message': 'Non-confirmation callback'}
+    return {
+        'valid': True,
+        'success': result_code == 0,
+        'result_code': result_code,
+        'result_desc': str(callback.get('ResultDesc', '')),
+        'checkout_request_id': str(checkout_request_id),
+        'merchant_request_id': str(merchant_request_id),
+        'amount': details.get('Amount'),
+        'receipt_number': details.get('MpesaReceiptNumber'),
+        'transaction_date': details.get('TransactionDate'),
+        'phone_number': details.get('PhoneNumber'),
+    }

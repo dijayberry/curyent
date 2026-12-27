@@ -158,11 +158,11 @@ def api_users_by_role():
     # Map role names to their equipment/price tables
     role_price_map = {
         'dj': ('dj_equipment', 'total_per_event'),
-        'venue': ('venue_profiles', 'daily_rate'),
-        'event': ('venue_profiles', 'daily_rate'),
+        'venue': ('event_venues', 'daily_rate'),
+        'event': ('event_venues', 'daily_rate'),
         'photographer': ('photographer_profiles', 'daily_rate'),
-        'tent': ('tent_profiles', 'daily_rate'),
-        'tents': ('tent_profiles', 'daily_rate'),
+        'tent': ('tent_inventory', 'daily_rate'),
+        'tents': ('tent_inventory', 'daily_rate'),
         'caterer': ('caterer_profiles', 'daily_rate'),
     }
     
@@ -171,7 +171,6 @@ def api_users_by_role():
         return jsonify({'success': False, 'error': 'Invalid role'}), 400
 
     import templates.account.db as db
-    import templates.profile.profile as profile_module
 
     # Get users from curyent.db
     main_conn = db.get_db()
@@ -197,19 +196,14 @@ def api_users_by_role():
         LIMIT ?
     ''', role_params + [limit])
     users_rows = main_cursor.fetchall()
-    main_conn.close()
-
-    # Get prices from probase.db
-    probase_conn = profile_module.get_probase_db()
-    probase_cursor = probase_conn.cursor()
 
     users = []
     for row in users_rows:
         user_id = row['id']
         price = None
         try:
-            probase_cursor.execute(f'SELECT {price_column} FROM {table_name} WHERE user_id = ?', (user_id,))
-            price_row = probase_cursor.fetchone()
+            main_cursor.execute(f'SELECT {price_column} FROM {table_name} WHERE user_id = ?', (user_id,))
+            price_row = main_cursor.fetchone()
             if price_row:
                 price = price_row[0]
         except Exception:
@@ -224,7 +218,7 @@ def api_users_by_role():
             'price': price,
         })
 
-    probase_conn.close()
+    main_conn.close()
     return jsonify({'success': True, 'users': users})
 
 

@@ -14,6 +14,10 @@ REGISTRATION_PATHS = {
     '/account/client', '/account/djs', '/account/venue',
     '/account/photographer', '/account/tents', '/account/caterer',
 }
+REGISTRATION_UPLOAD_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'static', 'uploads'
+)
+ALLOWED_REGISTRATION_IMAGE_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'webp'}
 
 
 def require_webauthn_registration(view):
@@ -78,6 +82,34 @@ def normalize_phone(phone):
     if re.match(pattern, cleaned):
         return cleaned, 'Valid'
     return None, 'Phone number must be in format +2547xxxxxxxx or +2541xxxxxxxx (e.g., +254712345678)'
+
+
+def save_registration_uploads(file_key):
+    """Save optional image uploads from a registration form and return their public paths."""
+    import uuid
+
+    saved_paths = []
+    for uploaded_file in request.files.getlist(file_key):
+        if not uploaded_file or not uploaded_file.filename:
+            continue
+        extension = uploaded_file.filename.rsplit('.', 1)[1].lower() if '.' in uploaded_file.filename else ''
+        if extension not in ALLOWED_REGISTRATION_IMAGE_EXTENSIONS:
+            continue
+        os.makedirs(REGISTRATION_UPLOAD_DIR, exist_ok=True)
+        filename = f'{uuid.uuid4().hex}.{extension}'
+        uploaded_file.save(os.path.join(REGISTRATION_UPLOAD_DIR, filename))
+        saved_paths.append(f'/static/uploads/{filename}')
+    return saved_paths
+
+
+def save_registration_photo_posts(user_id, file_key, caption):
+    """Add registration gallery images to the user's existing profile posts."""
+    paths = save_registration_uploads(file_key)
+    if not paths:
+        return
+    import templates.profile.profile as profile_module
+    for path in paths:
+        profile_module.add_post(user_id, path, caption)
 
 # Database initialization moved to app startup (curyent.py) to avoid import-time locks
 # Call db.init_db() once at startup instead of on import
@@ -345,9 +377,12 @@ def venue():
             return jsonify({'success': False, 'message': 'Username already exists'}), 400
         if db.email_exists(email):
             return jsonify({'success': False, 'message': 'Email already registered'}), 400
+
+        profile_images = save_registration_uploads('profile_picture')
+        profile_image = profile_images[0] if profile_images else None
         
         user_id = db.register_user(
-            username, email, password, 'venue', phone, location, title='Venue Owner',
+            username, email, password, 'venue', phone, location, profile_image, title='Venue Owner',
             webauthn_ticket=request.environ.get('curyent.webauthn_ticket'), registration_path=request.path,
         )
         
@@ -374,6 +409,7 @@ def venue():
 
         # Sync users to other databases
         sync_all_dbs()
+        save_registration_photo_posts(user_id, 'venue_photos', 'Venue photo')
 
         # Auto-login after successful registration
         session.clear()
@@ -407,9 +443,12 @@ def photographer():
             return jsonify({'success': False, 'message': 'Username already exists'}), 400
         if db.email_exists(email):
             return jsonify({'success': False, 'message': 'Email already registered'}), 400
+
+        profile_images = save_registration_uploads('profile_picture')
+        profile_image = profile_images[0] if profile_images else None
         
         user_id = db.register_user(
-            username, email, password, 'photographer', phone, location, title='Photographer',
+            username, email, password, 'photographer', phone, location, profile_image, title='Photographer',
             webauthn_ticket=request.environ.get('curyent.webauthn_ticket'), registration_path=request.path,
         )
         
@@ -436,6 +475,7 @@ def photographer():
 
         # Sync users to other databases
         sync_all_dbs()
+        save_registration_photo_posts(user_id, 'portfolio_photos', 'Photography portfolio')
 
         # Auto-login after successful registration
         session.clear()
@@ -469,9 +509,12 @@ def tents():
             return jsonify({'success': False, 'message': 'Username already exists'}), 400
         if db.email_exists(email):
             return jsonify({'success': False, 'message': 'Email already registered'}), 400
+
+        profile_images = save_registration_uploads('profile_picture')
+        profile_image = profile_images[0] if profile_images else None
         
         user_id = db.register_user(
-            username, email, password, 'tent', phone, location, title='Tent Rental',
+            username, email, password, 'tent', phone, location, profile_image, title='Tent Rental',
             webauthn_ticket=request.environ.get('curyent.webauthn_ticket'), registration_path=request.path,
         )
         
@@ -506,6 +549,7 @@ def tents():
 
         # Sync users to other databases
         sync_all_dbs()
+        save_registration_photo_posts(user_id, 'tent_photos', 'Tent photo')
 
         # Auto-login after successful registration
         session.clear()
@@ -539,9 +583,12 @@ def caterer():
             return jsonify({'success': False, 'message': 'Username already exists'}), 400
         if db.email_exists(email):
             return jsonify({'success': False, 'message': 'Email already registered'}), 400
+
+        profile_images = save_registration_uploads('profile_picture')
+        profile_image = profile_images[0] if profile_images else None
         
         user_id = db.register_user(
-            username, email, password, 'caterer', phone, location, title='Caterer',
+            username, email, password, 'caterer', phone, location, profile_image, title='Caterer',
             webauthn_ticket=request.environ.get('curyent.webauthn_ticket'), registration_path=request.path,
         )
         
@@ -577,6 +624,7 @@ def caterer():
 
         # Sync users to other databases
         sync_all_dbs()
+        save_registration_photo_posts(user_id, 'food_photos', 'Food photo')
 
         # Auto-login after successful registration
         session.clear()

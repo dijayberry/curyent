@@ -107,7 +107,7 @@
 
 - **Backend**: Python 3.11 + Flask
 - **Database**: SQLite (6 databases for different modules)
-- **Payments**: M-Pesa (C2B and B2C)
+- **Payments**: M-Pesa STK Push for client payments and B2C for provider payouts
 - **Authentication**: WebAuthn passkeys for new registrations and passkey sign-in; password sign-in remains available
 - **Messaging**: SMS via Africa's Talking API for password recovery
 - **Frontend**: HTML/CSS/JavaScript
@@ -157,7 +157,7 @@ The following environment variables can be configured:
 | `MPESA_SHORT_CODE` | M-Pesa shortcode for payments | Required for M-Pesa payments |
 | `MPESA_PASSKEY` | M-Pesa STK Push passkey | Required for STK Push payments |
 | `MPESA_ENVIRONMENT` | `sandbox` or `production` (defaults to `sandbox`) | Optional |
-| `MPESA_CALLBACK_URL` | Public URL for M-Pesa C2B callback | Optional |
+| `MPESA_CALLBACK_URL` | Public HTTPS URL for the M-Pesa STK Push callback | Optional |
 | `MPESA_B2C_INITIATOR_NAME` | M-Pesa B2C initiator name | Required for B2C payouts |
 | `MPESA_B2C_SECURITY_CREDENTIAL` | Encrypted M-Pesa B2C security credential | Required for B2C payouts |
 | `SECRET_KEY` | Unique random Flask signing key; configure it outside source control | Required |
