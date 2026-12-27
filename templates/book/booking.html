@@ -192,18 +192,16 @@
                         </div>
                     </div>
                     <div class="booking-details">
-                        {% if booking.get('is_multi_booking') and booking.get('discount_amount', 0) > 0 %}
-                        <div class="booking-amount multi-booking-amount">
-                            <span class="multi-badge"><i class="fas fa-tags"></i> Multi-Booking (10% off)</span>
-                            <span>Original: KES {{ (booking['total_amount'] + booking['discount_amount']) | int }}</span>
-                            <span class="discount-saved">Saved: KES {{ booking['discount_amount'] | int }}</span>
-                            <span class="final-price">Price: KES {{ booking['total_amount'] | int }}</span>
+                        <div class="booking-amount booking-price-breakdown">
+                            {% if booking.get('is_multi_booking') and booking.get('discount_amount', 0) > 0 %}
+                            <span class="multi-badge"><i class="fas fa-tags"></i> Multi-booking discount</span>
+                            {% endif %}
+                            <span>Booking amount: KES {{ booking['booking_amount'] | int }}</span>
+                            {% if booking['discount_amount'] > 0 %}
+                            <span class="discount-banner">🎉 Discount applied ({{ '%.1f' | format(booking['discount_display_percentage']) }}%): KES {{ booking['discount_amount'] | int }}</span>
+                            {% endif %}
+                            <span class="final-price">Total paid: KES {{ booking['total_amount'] | int }}</span>
                         </div>
-                        {% else %}
-                        <div class="booking-amount">
-                            <span>Price: KES {{ booking['total_amount'] | int }}</span>
-                        </div>
-                        {% endif %}
                         {% if booking['celebration_type'] %}
                         <div class="booking-celebration-type">
                             <i class="fas fa-glass-cheers"></i> {{ booking['celebration_type'] }}
@@ -364,8 +362,15 @@
                         </span>
                     </div>
                     <div class="booking-details">
-                        <div class="booking-amount">
-                            <span>Total charge: KES {{ booking['total_amount'] | int }}</span>
+                        <div class="booking-amount booking-price-breakdown">
+                            {% if booking.get('is_multi_booking') and booking.get('discount_amount', 0) > 0 %}
+                            <span class="multi-badge"><i class="fas fa-tags"></i> Multi-booking discount</span>
+                            {% endif %}
+                            <span>Booking amount: KES {{ booking['booking_amount'] | int }}</span>
+                            {% if booking['discount_amount'] > 0 %}
+                            <span class="discount-banner">🎉 Discount applied ({{ '%.1f' | format(booking['discount_display_percentage']) }}%): KES {{ booking['discount_amount'] | int }}</span>
+                            {% endif %}
+                            <span class="final-price">Total paid: KES {{ booking['total_amount'] | int }}</span>
                         </div>
                         {% if booking['celebration_type'] %}
                         <div class="booking-celebration-type">

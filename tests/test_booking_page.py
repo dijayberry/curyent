@@ -178,6 +178,18 @@ class BookingPageTests(unittest.TestCase):
         self.assertEqual(booking['discount_amount'], 61)
         self.assertEqual(booking['total_amount'], 1159)
 
+        booker_page = self.client.get('/bookings')
+        self.assertIn(b'Booking amount: KES 1220', booker_page.data)
+        self.assertIn(b'\xf0\x9f\x8e\x89 Discount applied (5.0%): KES 61', booker_page.data)
+        self.assertIn(b'Total paid: KES 1159', booker_page.data)
+
+        with self.client.session_transaction() as session:
+            session['user_id'] = self.provider_id
+        provider_page = self.client.get('/bookings')
+        self.assertIn(b'Booking amount: KES 1220', provider_page.data)
+        self.assertIn(b'\xf0\x9f\x8e\x89 Discount applied (5.0%): KES 61', provider_page.data)
+        self.assertIn(b'Total paid: KES 1159', provider_page.data)
+
     def test_billable_days_count_started_24_hour_periods(self):
         cases = [
             ('2026-03-10', '2026-03-11', '10:00', '09:00', 1),

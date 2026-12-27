@@ -176,6 +176,21 @@ def get_booking_payout_amount(booking):
     return float(round_kes(unit_rate * billable_days))
 
 
+def add_booking_price_breakdown(booking):
+    """Add the gross booking amount and effective discount rate for display."""
+    total_amount = Decimal(str(booking.get('total_amount') or 0))
+    discount_amount = Decimal(str(booking.get('discount_amount') or 0))
+    booking_amount = total_amount + discount_amount
+    discount_percentage = Decimal('0')
+    if booking_amount > 0:
+        discount_percentage = (discount_amount / booking_amount * Decimal('100')).quantize(
+            Decimal('0.1'), rounding=ROUND_HALF_UP
+        )
+    booking['booking_amount'] = float(booking_amount)
+    booking['discount_display_percentage'] = float(discount_percentage)
+    return booking
+
+
 def get_event_end_datetime(booking):
     """Return the event end in East Africa Time when its end time is known."""
     event_end_date = booking['event_end_date']
@@ -856,6 +871,7 @@ def get_user_bookings(user_id):
     bookings = [dict(row) for row in cursor.fetchall()]
     for booking in bookings:
         booking['payout_amount'] = get_booking_payout_amount(booking)
+        add_booking_price_breakdown(booking)
     conn.close()
     return bookings
 
@@ -874,6 +890,7 @@ def get_received_bookings(user_id):
     bookings = [dict(row) for row in cursor.fetchall()]
     for booking in bookings:
         booking['payout_amount'] = get_booking_payout_amount(booking)
+        add_booking_price_breakdown(booking)
     conn.close()
     return bookings
 
