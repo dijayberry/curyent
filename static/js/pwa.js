@@ -22,6 +22,7 @@
         navigator.standalone === true;
 
     function updateAppBadge(unreadCount) {
+        if (!isStandalone) return;
         if (typeof navigator.setAppBadge !== 'function' && typeof navigator.clearAppBadge !== 'function') return;
 
         var count = Number(unreadCount);
@@ -45,7 +46,7 @@
     window.curyentUpdateAppBadge = updateAppBadge;
 
     function syncAppBadge() {
-        if (document.visibilityState === 'hidden') return;
+        if (!isStandalone || document.visibilityState === 'hidden') return;
         fetch('/api/notifications/unread-count', {
             credentials: 'same-origin',
             cache: 'no-store'

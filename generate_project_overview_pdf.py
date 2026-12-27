@@ -4,7 +4,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 
 ROOT = Path(__file__).resolve().parent
-OUTPUT = ROOT / "CURYENT_Project_Overview.pdf"
+OUTPUT = ROOT / "pdfs" / "CURYENT_Project_Overview.pdf"
 LOGO = ROOT / "logo.png"
 
 PAGE_W = 1240
@@ -323,7 +323,7 @@ def page_architecture_and_data():
     y += 26
     draw_paragraph(draw, MARGIN, y, "User information is copied into multiple databases so feature modules can query it separately. The README describes six databases, while source code also references social.db.", FONT_TINY, MUTED, PAGE_W - 2 * MARGIN, 5)
     y += 63
-    draw_card(draw, (MARGIN, y, PAGE_W - MARGIN, y + 150), "Deployment entry points", "`wsgi.py` is the PythonAnywhere entry point. The payout worker starts when `curyent.py` is run directly, but importing the app through `wsgi.py` does not start that worker. Root scripts are maintenance/demo utilities for sample users, profile images, and legacy usernames.", accent=GOLD, bg=WHITE, body_font=FONT_TINY)
+    draw_card(draw, (MARGIN, y, PAGE_W - MARGIN, y + 150), "Deployment entry points", "`wsgi.py` is the PythonAnywhere entry point. The payout worker starts when `curyent.py` is run directly, but importing the app through `wsgi.py` does not start that worker. The PDF report generators are optional documentation tools and are not needed to run the application.", accent=GOLD, bg=WHITE, body_font=FONT_TINY)
     draw_footer(draw, 4)
     return page
 
@@ -360,6 +360,7 @@ def page_caveats():
 
 
 def main():
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     pages = [
         page_cover(),
         page_people_and_features(),

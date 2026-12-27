@@ -198,6 +198,10 @@ Generate a VAPID key pair once with Node.js installed, for example by running `n
 
 Push messages carry the user's current unread-notification count. On installed-app platforms that support the Badging API, CURYENT updates the app icon badge in the background and refreshes it when the app opens or notifications are read. The website can send a number, but the operating system controls how that number is drawn; it may show `99+`, a different abbreviated count, or only a dot. CURYENT's in-page notification badges display `99+` for counts above 99. If background alerts do not arrive, verify the VAPID settings and `pywebpush` installation on the host, then use **Profile → Enable background alerts** in the installed app on that device; delivery also depends on browser/OS support and notification permission.
 
+## Project PDFs
+
+The generated project overview and stakeholder briefs are kept in `pdfs/`. To regenerate them from the project root, run `python generate_project_overview_pdf.py` for the overview or `python generate_stakeholder_pdfs.py` for the sponsor, licensing, and bank briefs. These scripts are optional documentation tools; they are not needed to run CURYENT.
+
 ## Deployment to PythonAnywhere (Free, No Credit Card)
 
 PythonAnywhere is a free Python hosting platform that doesn't require a credit card.

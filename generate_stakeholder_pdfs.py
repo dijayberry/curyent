@@ -38,6 +38,7 @@ from generate_project_overview_pdf import (
 
 
 ROOT = Path(__file__).resolve().parent
+PDF_OUTPUT_DIR = ROOT / "pdfs"
 PREPARED_DATE = "4 December 2026"
 PAGE_COUNT = 5
 PDF_SCALE = 72 / 150
@@ -715,7 +716,8 @@ def bank_pages():
 
 
 def save_pdf(filename, pages, title, subject):
-    output = ROOT / filename
+    PDF_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    output = PDF_OUTPUT_DIR / filename
     pdf = pdf_canvas.Canvas(
         str(output),
         pagesize=(PAGE_W * PDF_SCALE, PAGE_H * PDF_SCALE),

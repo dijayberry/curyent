@@ -261,17 +261,12 @@ function updateBadgeDisplay(badges, count) {
     var isLoggedIn = window.__homeLoggedIn === true;
     if (!isLoggedIn) return;
 
-    var notifBadgeDesktop = document.getElementById('notif-badge-desktop');
-    var notifBadgeMobile = document.getElementById('notif-badge-mobile');
-    var notifBadges = [notifBadgeDesktop, notifBadgeMobile];
-
     function fetchNotifUnreadCount() {
         fetch('/api/notifications/unread-count')
             .then(function (res) { return res.json(); })
             .catch(function () { return { success: false }; })
             .then(function (result) {
                 var count = result.success ? result.unread_count || 0 : 0;
-                updateBadgeDisplay(notifBadges, count);
                 if (window.curyentUpdateAppBadge) window.curyentUpdateAppBadge(count);
             });
     }
@@ -471,8 +466,10 @@ function updateBadgeDisplay(badges, count) {
         if (totalSlides <= 1) {
             // Not enough for slideshow — show all in track, hide arrows and dots
             track.innerHTML = '';
-            users.forEach(function (user) {
-                track.appendChild(createProfileCard(user, section.role));
+            users.forEach(function (user, index) {
+                var card = createProfileCard(user, section.role);
+                if (index === 0) card.classList.add('active');
+                track.appendChild(card);
             });
             prevBtn.style.display = 'none';
             nextBtn.style.display = 'none';
@@ -504,7 +501,9 @@ function updateBadgeDisplay(badges, count) {
         // Build slides
         track.innerHTML = '';
         for (var i = 0; i < users.length; i++) {
-            track.appendChild(createProfileCard(users[i], section.role));
+            var card = createProfileCard(users[i], section.role);
+            if (i === 0) card.classList.add('active');
+            track.appendChild(card);
         }
 
         // Build dots

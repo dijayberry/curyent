@@ -28,13 +28,26 @@ class PwaControlTests(unittest.TestCase):
         self.assertIn("Notification.requestPermission()", script)
         self.assertIn('navigator.setAppBadge(count)', script)
         self.assertIn("fetch('/api/notifications/unread-count'", script)
+        badge_function = script.split('function updateAppBadge', 1)[1].split('function syncAppBadge', 1)[0]
+        self.assertIn('if (!isStandalone) return;', badge_function)
+        sync_function = script.split('function syncAppBadge', 1)[1].split('var installInstructionsByPlatform', 1)[0]
+        self.assertIn('if (!isStandalone || document.visibilityState === \'hidden\') return;', sync_function)
 
-    def test_notification_page_updates_the_app_badge_and_displays_99_plus(self):
-        template = (ROOT / 'templates' / 'notifications' / 'notifications.html').read_text(encoding='utf-8')
+        service_worker = (ROOT / 'static' / 'service-worker.js').read_text(encoding='utf-8')
+        self.assertIn("var CACHE_NAME = 'curyent-static-v6';", service_worker)
 
-        self.assertIn("badge.textContent = count > 99 ? '99+' : count", template)
-        self.assertIn('window.curyentUpdateAppBadge(count)', template)
-        self.assertIn('/static/js/pwa.js', template)
+    def test_unread_notification_count_is_only_shown_on_installed_app_icon(self):
+        home_template = (ROOT / 'templates' / 'home' / 'home.html').read_text(encoding='utf-8')
+        notifications_template = (ROOT / 'templates' / 'notifications' / 'notifications.html').read_text(encoding='utf-8')
+
+        self.assertIn('id="chat-badge-desktop"', home_template)
+        self.assertIn('id="chat-badge-mobile"', home_template)
+        self.assertNotIn('id="notif-badge-desktop"', home_template)
+        self.assertNotIn('id="notif-badge-mobile"', home_template)
+        self.assertNotIn('id="notif-unread-count"', notifications_template)
+        self.assertNotIn("badge.textContent = count > 99 ? '99+' : count", notifications_template)
+        self.assertIn('window.curyentUpdateAppBadge(count)', notifications_template)
+        self.assertIn('/static/js/pwa.js', notifications_template)
 
 
 if __name__ == '__main__':
