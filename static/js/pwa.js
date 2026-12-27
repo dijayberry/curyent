@@ -21,6 +21,50 @@
     var isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
         navigator.standalone === true;
 
+    function updateAppBadge(unreadCount) {
+        if (typeof navigator.setAppBadge !== 'function' && typeof navigator.clearAppBadge !== 'function') return;
+
+        var count = Number(unreadCount);
+        if (!isFinite(count) || count < 0) return;
+        count = Math.floor(count);
+
+        var badgeUpdate;
+        if (count > 0) {
+            if (typeof navigator.setAppBadge !== 'function') return;
+            badgeUpdate = navigator.setAppBadge(count);
+        } else if (typeof navigator.clearAppBadge === 'function') {
+            badgeUpdate = navigator.clearAppBadge();
+        } else if (typeof navigator.setAppBadge === 'function') {
+            badgeUpdate = navigator.setAppBadge(0);
+        } else {
+            return;
+        }
+        Promise.resolve(badgeUpdate).catch(function () {});
+    }
+
+    window.curyentUpdateAppBadge = updateAppBadge;
+
+    function syncAppBadge() {
+        if (document.visibilityState === 'hidden') return;
+        fetch('/api/notifications/unread-count', {
+            credentials: 'same-origin',
+            cache: 'no-store'
+        }).then(function (response) {
+            if (response.status === 401) {
+                updateAppBadge(0);
+                return null;
+            }
+            return response.ok ? response.json() : null;
+        }).then(function (result) {
+            if (result && result.success) updateAppBadge(result.unread_count);
+        }).catch(function () {});
+    }
+
+    syncAppBadge();
+    window.addEventListener('focus', syncAppBadge);
+    document.addEventListener('visibilitychange', syncAppBadge);
+    window.setInterval(syncAppBadge, 30000);
+
     var installInstructionsByPlatform = {
         android: 'Open this page in Chrome, tap the three-dot menu, then choose Install app or Add to Home screen.',
         ios: 'Open this page in Safari, tap the Share button, choose Add to Home Screen, then tap Add.',

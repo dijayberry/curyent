@@ -196,6 +196,8 @@ Notifications continue to be saved in CURYENT's notification center. When the we
 
 Generate a VAPID key pair once with Node.js installed, for example by running `npx --yes web-push generate-vapid-keys`. Set the resulting public and private keys as `WEBPUSH_VAPID_PUBLIC_KEY` and `WEBPUSH_VAPID_PRIVATE_KEY` in the hosting environment (or private WSGI configuration before the app import), and set `WEBPUSH_VAPID_SUBJECT` to a contact email. Keep the keys stable: changing them means each device must subscribe again. Install the updated Python requirements and reload the app after configuring these values. Without VAPID configuration, in-app notifications still work, but background push is unavailable.
 
+Push messages carry the user's current unread-notification count. On installed-app platforms that support the Badging API, CURYENT updates the app icon badge in the background and refreshes it when the app opens or notifications are read. The website can send a number, but the operating system controls how that number is drawn; it may show `99+`, a different abbreviated count, or only a dot. CURYENT's in-page notification badges display `99+` for counts above 99. If background alerts do not arrive, verify the VAPID settings and `pywebpush` installation on the host, then use **Profile → Enable background alerts** in the installed app on that device; delivery also depends on browser/OS support and notification permission.
+
 ## Deployment to PythonAnywhere (Free, No Credit Card)
 
 PythonAnywhere is a free Python hosting platform that doesn't require a credit card.

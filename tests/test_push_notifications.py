@@ -116,6 +116,14 @@ class PushNotificationTests(unittest.TestCase):
         self.assertEqual(saved['message'], 'It was accepted.')
         self.assertEqual(saved['is_read'], 0)
 
+    def test_push_payload_includes_the_current_unread_count(self):
+        with patch.object(notifications, 'send_web_push_notification') as send_push:
+            notifications.create_notification(7, 'First', 'Earlier')
+            notifications.create_notification(7, 'Latest', 'New update')
+
+        unread_counts = [call.args[1]['unread_count'] for call in send_push.call_args_list]
+        self.assertEqual(unread_counts, [1, 2])
+
     def test_latest_unread_endpoint_returns_current_users_latest_alert(self):
         with patch.object(notifications, 'send_web_push_notification'):
             notifications.create_notification(7, 'First', 'Earlier')
@@ -163,6 +171,13 @@ class PushNotificationTests(unittest.TestCase):
             fake_webpush.webpush.call_args.kwargs['vapid_private_key'],
             ('vapid-key', b'private-key'),
         )
+
+    def test_service_worker_sets_the_app_badge_from_push_payload(self):
+        service_worker = (Path(__file__).parents[1] / 'static' / 'service-worker.js').read_text(encoding='utf-8')
+
+        self.assertIn('notification.unread_count', service_worker)
+        self.assertIn('self.navigator.setAppBadge', service_worker)
+        self.assertIn('self.navigator.clearAppBadge', service_worker)
 
 
 if __name__ == '__main__':

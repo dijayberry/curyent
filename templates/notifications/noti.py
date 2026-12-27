@@ -1,9 +1,12 @@
 import sqlite3
 import os
 import json
+import logging
 from datetime import datetime, timedelta
 from urllib.parse import urlparse
 from flask import Blueprint, jsonify, request, session
+
+logger = logging.getLogger(__name__)
 
 # Notifications database file path (centralized in base folder)
 NOTI_DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'base', 'notibase.db')
@@ -234,6 +237,7 @@ def create_notification(user_id, title, message, notification_type='system',
             'title': title,
             'body': message,
             'url': action_url or '/notifications',
+            'unread_count': get_unread_count(user_id),
         })
     except Exception:
         # A push delivery failure must not block creation of the in-app notification.
@@ -323,11 +327,13 @@ def send_web_push_notification(user_id, notification):
     public_key = os.environ.get('WEBPUSH_VAPID_PUBLIC_KEY', '').strip()
     private_key = os.environ.get('WEBPUSH_VAPID_PRIVATE_KEY', '').strip()
     if not public_key or not private_key:
+        logger.warning('Background push skipped because VAPID keys are not configured')
         return
 
     try:
         from pywebpush import WebPushException, webpush
     except ImportError:
+        logger.warning('Background push skipped because pywebpush is not installed')
         return
 
     vapid_private_key = private_key
@@ -336,6 +342,7 @@ def send_web_push_notification(user_id, notification):
             from py_vapid import Vapid
             vapid_private_key = Vapid.from_raw(private_key.encode('ascii'))
         except (ImportError, UnicodeEncodeError, ValueError):
+            logger.warning('Background push skipped because the VAPID private key could not be loaded')
             return
 
     conn = get_db()
@@ -344,6 +351,9 @@ def send_web_push_notification(user_id, notification):
         (user_id,),
     ).fetchall()
     conn.close()
+    if not subscriptions:
+        logger.info('Background push skipped because no device subscription is saved')
+        return
 
     subject = os.environ.get('WEBPUSH_VAPID_SUBJECT', 'mailto:dijayberry@curyent.com').strip()
     payload = json.dumps(notification, ensure_ascii=False)
@@ -363,14 +373,16 @@ def send_web_push_notification(user_id, notification):
             )
         except WebPushException as error:
             response = getattr(error, 'response', None)
-            if getattr(response, 'status_code', None) in (404, 410):
+            status_code = getattr(response, 'status_code', None)
+            logger.warning('Background push delivery failed (HTTP %s)', status_code or 'unknown')
+            if status_code in (404, 410):
                 conn = get_db()
                 conn.execute('DELETE FROM push_subscriptions WHERE endpoint = ?', (subscription['endpoint'],))
                 conn.commit()
                 conn.close()
         except Exception:
             # Keep notification creation reliable even if a push service is unavailable.
-            pass
+            logger.warning('Background push delivery failed due to an unexpected error')
 
 
 def delete_notification(user_id, notification_id):

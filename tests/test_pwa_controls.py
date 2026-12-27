@@ -26,6 +26,15 @@ class PwaControlTests(unittest.TestCase):
         self.assertIn('uninstallButton.hidden = !(isStandalone || wasInstalledThisSession())', script)
         self.assertIn("if (!pushButton || !isStandalone) return", script)
         self.assertIn("Notification.requestPermission()", script)
+        self.assertIn('navigator.setAppBadge(count)', script)
+        self.assertIn("fetch('/api/notifications/unread-count'", script)
+
+    def test_notification_page_updates_the_app_badge_and_displays_99_plus(self):
+        template = (ROOT / 'templates' / 'notifications' / 'notifications.html').read_text(encoding='utf-8')
+
+        self.assertIn("badge.textContent = count > 99 ? '99+' : count", template)
+        self.assertIn('window.curyentUpdateAppBadge(count)', template)
+        self.assertIn('/static/js/pwa.js', template)
 
 
 if __name__ == '__main__':

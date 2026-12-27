@@ -1,4 +1,4 @@
-var CACHE_NAME = 'curyent-static-v4';
+var CACHE_NAME = 'curyent-static-v5';
 var STATIC_ASSETS = [
     '/static/manifest.json',
     '/static/css/pwa.css',
@@ -55,6 +55,20 @@ self.addEventListener('fetch', function (event) {
     );
 });
 
+function updateAppBadge(unreadCount) {
+    if (!self.navigator || !isFinite(unreadCount) || unreadCount < 0) {
+        return Promise.resolve();
+    }
+
+    var badgeUpdate = Promise.resolve();
+    if (unreadCount === 0 && typeof self.navigator.clearAppBadge === 'function') {
+        badgeUpdate = self.navigator.clearAppBadge();
+    } else if (unreadCount > 0 && typeof self.navigator.setAppBadge === 'function') {
+        badgeUpdate = self.navigator.setAppBadge(Math.floor(unreadCount));
+    }
+    return Promise.resolve(badgeUpdate).catch(function () {});
+}
+
 self.addEventListener('push', function (event) {
     var notification = {};
     try {
@@ -72,7 +86,11 @@ self.addEventListener('push', function (event) {
         data: { url: notification.url || '/notifications' }
     };
 
-    event.waitUntil(self.registration.showNotification(title, options));
+    var tasks = [self.registration.showNotification(title, options)];
+    if (notification.unread_count !== undefined) {
+        tasks.push(updateAppBadge(Number(notification.unread_count)));
+    }
+    event.waitUntil(Promise.all(tasks));
 });
 
 self.addEventListener('notificationclick', function (event) {

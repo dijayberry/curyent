@@ -272,6 +272,7 @@ function updateBadgeDisplay(badges, count) {
             .then(function (result) {
                 var count = result.success ? result.unread_count || 0 : 0;
                 updateBadgeDisplay(notifBadges, count);
+                if (window.curyentUpdateAppBadge) window.curyentUpdateAppBadge(count);
             });
     }
 

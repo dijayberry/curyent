@@ -366,12 +366,13 @@
             const badges = document.querySelectorAll('.notification-badge');
             badges.forEach(badge => {
                 if (count > 0) {
-                    badge.textContent = count;
+                    badge.textContent = count > 99 ? '99+' : count;
                     badge.style.display = 'inline';
                 } else {
                     badge.style.display = 'none';
                 }
             });
+            if (window.curyentUpdateAppBadge) window.curyentUpdateAppBadge(count);
         }
 
         // Load notifications from API
@@ -583,5 +584,6 @@
     <script>
         (function(){var m=document.getElementById('termsModal'),c=document.getElementById('termsModalClose'),a=document.getElementById('termsModalAccept'),t=document.getElementById('footer-terms-link'),p=document.getElementById('footer-privacy-link');function o(e){e.preventDefault();m.classList.add('show')}function h(){m.classList.remove('show')}if(t)t.addEventListener('click',o);if(p)p.addEventListener('click',o);if(c)c.addEventListener('click',h);if(a)a.addEventListener('click',h);if(m)m.addEventListener('click',function(e){if(e.target===m)h()})})();
     </script>
+    <script src="/static/js/pwa.js"></script>
 </body>
 </html>
