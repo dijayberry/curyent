@@ -84,6 +84,30 @@ class ProviderDiscoveryTests(unittest.TestCase):
                 )
                 self.assertEqual(user['price'], expected_rate)
 
+    def test_signed_in_provider_does_not_see_their_own_homepage_card(self):
+        conn = account_db.get_db()
+        cursor = conn.execute(
+            'INSERT INTO users (username, email, password, role, location) VALUES (?, ?, ?, ?, ?)',
+            ('another-photographer', 'another@example.com', 'password-hash', 'photographer', 'Nairobi'),
+        )
+        other_provider_id = cursor.lastrowid
+        conn.execute(
+            'INSERT INTO photographer_profiles (user_id, daily_rate) VALUES (?, ?)',
+            (other_provider_id, 16000),
+        )
+        conn.commit()
+        conn.close()
+
+        with self.client.session_transaction() as session:
+            session['user_id'] = self.provider_ids['photographer']
+
+        response = self.client.get('/api/users-by-role?role=photographer')
+
+        self.assertEqual(response.status_code, 200)
+        provider_ids = {user['id'] for user in response.json['users']}
+        self.assertNotIn(self.provider_ids['photographer'], provider_ids)
+        self.assertIn(other_provider_id, provider_ids)
+
 
 if __name__ == '__main__':
     unittest.main()

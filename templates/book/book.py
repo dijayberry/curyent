@@ -869,7 +869,7 @@ def booking_page():
     # Check if a specific provider is requested from the home page
     provider = None
     provider_id = request.args.get('provider_id', type=int)
-    if provider_id:
+    if provider_id and str(provider_id) != str(user_id):
         main_conn = main_db.get_db()
         main_cursor = main_conn.cursor()
         main_cursor.execute('SELECT id, username, role, location, profile_image, phone FROM users WHERE id = ?', (provider_id,))

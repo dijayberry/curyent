@@ -74,6 +74,39 @@ class BookingPageTests(unittest.TestCase):
         self.assertIn(b'openBookingModal(', response.data)
         self.assertIn(b'sample-photographer', response.data)
 
+    def test_provider_cannot_preselect_their_own_profile(self):
+        with self.client.session_transaction() as session:
+            session['user_id'] = self.provider_id
+
+        response = self.client.get(f'/bookings?provider_id={self.provider_id}')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(b'openBookingModal(', response.data)
+        self.assertNotIn(b'sample-photographer', response.data)
+
+    def test_provider_cannot_create_a_booking_with_themselves(self):
+        with self.client.session_transaction() as session:
+            session['user_id'] = self.provider_id
+
+        response = self.client.post('/api/book', json={
+            'booked_id': self.provider_id,
+            'booked_role': 'photographer',
+            'event_start_date': '2026-03-10',
+            'celebration_type': 'Wedding',
+            'celebration_title': 'Self booking attempt',
+            'venue_location': 'Nairobi',
+            'start_time': '10:00',
+            'end_time': '18:00',
+            'attendees_count': 100,
+        })
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('cannot book yourself', response.get_json()['message'].lower())
+        conn = book_module.get_book_db()
+        booking_count = conn.execute('SELECT COUNT(*) FROM bookings').fetchone()[0]
+        conn.close()
+        self.assertEqual(booking_count, 0)
+
     def test_single_booking_uses_saved_rate_and_charges_each_event_day(self):
         with self.client.session_transaction() as session:
             session['user_id'] = self.client_user_id

@@ -185,6 +185,10 @@ def api_users_by_role():
     else:
         role_conditions.append("u.role = ?")
         role_params.append(role)
+    current_user_id = session.get('user_id')
+    if current_user_id is not None:
+        role_conditions.append('u.id != ?')
+        role_params.append(current_user_id)
 
     role_where = ' AND '.join(role_conditions)
     main_cursor.execute(f'''
