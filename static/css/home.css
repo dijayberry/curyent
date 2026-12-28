@@ -1842,9 +1842,17 @@ body {
     font-weight: 500;
 }
 
-.empty-state span {
+.empty-state-signup {
     font-size: 13px;
     color: #6a5a80;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.empty-state-signup:hover,
+.empty-state-signup:focus-visible {
+    color: #c9a0ff;
 }
 
 /* Mobile responsive for role sections */

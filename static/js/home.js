@@ -356,11 +356,11 @@ function updateBadgeDisplay(badges, count) {
 
 (function () {
     var roleSections = [
-        { role: 'dj', slideshowId: 'dj-slideshow', dropdownId: 'dj-dropdown', label: 'DJs', icon: 'fa-music' },
-        { role: 'venue', slideshowId: 'venues-slideshow', dropdownId: 'venues-dropdown', label: 'Venues', icon: 'fa-calendar-days' },
-        { role: 'photographer', slideshowId: 'photographers-slideshow', dropdownId: 'photographers-dropdown', label: 'Photographers', icon: 'fa-camera' },
-        { role: 'tent', slideshowId: 'tents-slideshow', dropdownId: 'tents-dropdown', label: 'Tents', icon: 'fa-campground' },
-        { role: 'caterer', slideshowId: 'caterer-slideshow', dropdownId: 'caterer-dropdown', label: 'Caterers', icon: 'fa-utensils' }
+        { role: 'dj', signupPath: '/account/djs', slideshowId: 'dj-slideshow', dropdownId: 'dj-dropdown', label: 'DJs', icon: 'fa-music' },
+        { role: 'venue', signupPath: '/account/venue', slideshowId: 'venues-slideshow', dropdownId: 'venues-dropdown', label: 'Venues', icon: 'fa-calendar-days' },
+        { role: 'photographer', signupPath: '/account/photographer', slideshowId: 'photographers-slideshow', dropdownId: 'photographers-dropdown', label: 'Photographers', icon: 'fa-camera' },
+        { role: 'tent', signupPath: '/account/tents', slideshowId: 'tents-slideshow', dropdownId: 'tents-dropdown', label: 'Tents', icon: 'fa-campground' },
+        { role: 'caterer', signupPath: '/account/caterer', slideshowId: 'caterer-slideshow', dropdownId: 'caterer-dropdown', label: 'Caterers', icon: 'fa-utensils' }
     ];
 
     // Cards per slide based on viewport
@@ -430,7 +430,7 @@ function updateBadgeDisplay(badges, count) {
         return card;
     }
 
-    function createEmptyState(label, icon) {
+    function createEmptyState(label, icon, registrationPath) {
         var div = document.createElement('div');
         div.className = 'empty-state';
 
@@ -440,12 +440,14 @@ function updateBadgeDisplay(badges, count) {
         var p = document.createElement('p');
         p.textContent = 'No ' + label + ' available yet';
 
-        var span = document.createElement('span');
-        span.textContent = 'Be the first to sign up!';
+        var signupLink = document.createElement('a');
+        signupLink.className = 'empty-state-signup';
+        signupLink.href = registrationPath || '/role';
+        signupLink.textContent = 'Be the first to sign up!';
 
         div.appendChild(iconEl);
         div.appendChild(p);
-        div.appendChild(span);
+        div.appendChild(signupLink);
 
         return div;
     }
@@ -778,7 +780,7 @@ function updateBadgeDisplay(badges, count) {
                     var nextBtn = container.querySelector('.slide-next');
                     var dotsContainer = container.querySelector('.slide-dots');
                     if (track) track.innerHTML = '';
-                    if (track) track.appendChild(createEmptyState(section.label, section.icon));
+                    if (track) track.appendChild(createEmptyState(section.label, section.icon, section.signupPath));
                     if (prevBtn) prevBtn.style.display = 'none';
                     if (nextBtn) nextBtn.style.display = 'none';
                     if (dotsContainer) dotsContainer.style.display = 'none';
