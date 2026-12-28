@@ -66,7 +66,7 @@
 ### For Administrators
 
 **1. Access the Admin Panel**
-- Go to `/admin/login` and enter the admin password
+- Go to `/admin/login` and enter the admin username and password configured privately for the deployment.
 
 **2. Manage the Platform**
 - **Dashboard**: View overall statistics — total users, bookings, conversations, and more
@@ -152,6 +152,7 @@
    - Generate a random secret with `python -c "import secrets; print(secrets.token_hex(32))"`.
    - PowerShell: `$env:SECRET_KEY = '<generated-secret>'; $env:WEBAUTHN_RP_ID = 'localhost'; $env:WEBAUTHN_ORIGIN = 'http://localhost:5000'`
    - macOS/Linux: `export SECRET_KEY='<generated-secret>' WEBAUTHN_RP_ID=localhost WEBAUTHN_ORIGIN=http://localhost:5000`
+   - Set `ADMIN_USERNAME` and `ADMIN_PASSWORD_HASH` in your local IDE run configuration or shell. Generate a hash by running `python -c "from getpass import getpass; from werkzeug.security import generate_password_hash; print(generate_password_hash(getpass('New admin password: ')))"`, then use a new, unique password when prompted. A plain password or local-only setting is not sent to the hosted app automatically.
 5. **Run** `python curyent.py` and open http://localhost:5000 in your browser
 
 ## Environment Variables
@@ -171,6 +172,8 @@ The following environment variables can be configured:
 | `MPESA_B2C_INITIATOR_NAME` | M-Pesa B2C initiator name | Required for B2C payouts |
 | `MPESA_B2C_SECURITY_CREDENTIAL` | Encrypted M-Pesa B2C security credential | Required for B2C payouts |
 | `SECRET_KEY` | Unique random Flask signing key; configure it outside source control | Required |
+| `ADMIN_USERNAME` | Admin login username; configure outside source control | Required for admin login |
+| `ADMIN_PASSWORD_HASH` | Werkzeug password hash for the admin password; never store the plain password in project source or Git | Required for admin login |
 | `WEBAUTHN_RP_ID` | Passkey relying-party domain (`curyent.com` in production; `localhost` for local testing) | Required for passkeys |
 | `WEBAUTHN_ORIGIN` | Exact browser origin (`https://www.curyent.com` in production) | Required for passkeys |
 | `WEBPUSH_VAPID_PUBLIC_KEY` | Public VAPID key used by installed apps to subscribe | Required for background push |
@@ -248,7 +251,17 @@ PythonAnywhere is a free Python hosting platform that doesn't require a credit c
 1. In the **"Web"** tab, click **"Variables"** under **"Code"** section
 2. Set `SECRET_KEY` to a new random value and set `WEBAUTHN_RP_ID=curyent.com` and `WEBAUTHN_ORIGIN=https://www.curyent.com`. Add any payment/SMS settings you use; use production payment credentials only if you intend to process live payments.
 3. Keep credentials in the hosting provider's environment-variable settings or the private PythonAnywhere WSGI configuration; never put values in project source files or Git. If using the WSGI file, set these values before its `from curyent import app as application` import.
-4. Click **"Save"**
+4. Set `ADMIN_USERNAME` and `ADMIN_PASSWORD_HASH` in the same private environment settings. Generate the hash locally with Werkzeug's `generate_password_hash` using a new, unique admin password; configure the resulting hash on the host without committing it to the repository. Do not reuse the former hard-coded admin password.
+5. If PythonAnywhere does not show an environment-variables section, add these lines to the hosted WSGI configuration file before the app import (use the actual values privately; this example is not a real password hash):
+
+   ```python
+   import os
+   os.environ['ADMIN_USERNAME'] = 'your-admin-username'
+   os.environ['ADMIN_PASSWORD_HASH'] = 'paste-the-generated-werkzeug-hash-here'
+   ```
+
+   The hosted WSGI configuration file is separate from the repository's `wsgi.py`; never upload it to GitHub. Set the same variables in your local IDE run configuration to use the same admin account locally.
+6. Click **"Save"**
 
 ### Step 5: Reload the Web App
 

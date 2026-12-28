@@ -41,11 +41,12 @@ def login():
         return redirect(url_for('admin.dashboard'))
 
     if request.method == 'POST':
+        username = request.form.get('username', '')
         password = request.form.get('password', '')
-        if admin_db.verify_admin_password(password):
+        if admin_db.verify_admin_credentials(username, password):
             session['admin_authenticated'] = True
             return redirect(url_for('admin.dashboard'))
-        return render_template('admin/login.html', error='Incorrect password')
+        return render_template('admin/login.html', error='Incorrect username or password')
 
     return render_template('admin/login.html')
 

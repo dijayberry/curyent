@@ -1,17 +1,15 @@
 """
 Admin database module — manages the admin configuration database.
-Stores UI customization settings and admin credentials.
+Stores UI customization settings; admin credentials are provided by the environment.
 """
-import sqlite3
+import hmac
 import os
+import sqlite3
+
+from werkzeug.security import check_password_hash
 
 # Admin database file path
 ADMIN_DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'base', 'admin.db')
-
-# Default admin credentials
-ADMIN_USERNAME = 'admin'
-ADMIN_PASSWORD_HASH = '$2b$12$LJ3m4U3ua4a2evBwzaq5uOqRzArAlzIqRZ0G9dVj5xW5pGFiT.FzG'  # Password: 'curyentadmin'
-ADMIN_PASSWORD_PLAIN = 'curyentadmin'  # Stored for simple comparison
 
 
 def get_db():
@@ -196,9 +194,18 @@ def reset_config(key):
     init_db()
 
 
-def verify_admin_password(password):
-    """Verify admin password. Simple comparison for the admin panel."""
-    return password == ADMIN_PASSWORD_PLAIN
+def verify_admin_credentials(username, password):
+    """Verify admin credentials configured outside the project source."""
+    configured_username = os.environ.get('ADMIN_USERNAME', '')
+    configured_password_hash = os.environ.get('ADMIN_PASSWORD_HASH', '')
+    if not configured_username or not configured_password_hash or not password:
+        return False
+    if not hmac.compare_digest(username or '', configured_username):
+        return False
+    try:
+        return check_password_hash(configured_password_hash, password)
+    except (TypeError, ValueError):
+        return False
 
 
 def get_all_categories():
