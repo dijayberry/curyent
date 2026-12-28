@@ -1,0 +1,70 @@
+:root {
+    --curyent-primary: #6366f1;
+    --curyent-secondary: #8b5cf6;
+    --curyent-background: #0f172a;
+    --curyent-surface: #1e293b;
+    --curyent-text: #e2e8f0;
+    --curyent-muted: #94a3b8;
+    --curyent-border: #334155;
+    --curyent-button-bg: #6366f1;
+    --curyent-button-text: #ffffff;
+    --curyent-font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Roboto', sans-serif;
+    --curyent-corner-radius: 12px;
+}
+
+body {
+    color: var(--curyent-text) !important;
+    background-color: var(--curyent-background) !important;
+    background-image: none !important;
+    font-family: var(--curyent-font-family) !important;
+}
+
+body button,
+body input,
+body textarea,
+body select {
+    font-family: var(--curyent-font-family) !important;
+}
+
+body :is(.admin-sidebar, .admin-topbar, .home-header, .sidebar, .nav-bar, .login-card,
+    .dashboard-card, .section-card, .booking-card, .notification-card, .notification-item,
+    .profile-card, .post-card, .review-card, .message-card, .conversation-card, .modal-content,
+    .data-table-wrapper, .config-item) {
+    background-color: var(--curyent-surface) !important;
+    border-color: var(--curyent-border) !important;
+}
+
+body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+    textarea, select) {
+    color: var(--curyent-text) !important;
+    background-color: var(--curyent-surface) !important;
+    border-color: var(--curyent-border) !important;
+    border-radius: var(--curyent-corner-radius) !important;
+}
+
+body :is(.btn-primary, .btn-success, .btn-info, .primary-btn, .submit-btn, .book-btn,
+    .signin-btn, .search-btn, input[type="submit"], .tab-btn.active, .nav-item.active) {
+    color: var(--curyent-button-text) !important;
+    background-color: var(--curyent-button-bg) !important;
+    border-color: var(--curyent-button-bg) !important;
+}
+
+body :is(a:not(.btn):not(.nav-item), .back-link, .section-title i, .admin-sidebar .nav-item:hover) {
+    color: var(--curyent-primary) !important;
+}
+
+body :is(.admin-sidebar .nav-item.active, .tab-btn.active) {
+    color: var(--curyent-button-text) !important;
+}
+
+body :is(label, small, .muted, .text-muted, .page-description) {
+    color: var(--curyent-muted);
+}
+
+body :is(button, input, textarea, select, .btn, [class*="-card"], .modal-content, .nav-item) {
+    border-radius: var(--curyent-corner-radius);
+}
+
+body :is(input, textarea, select, button, a):focus-visible {
+    outline-color: var(--curyent-secondary) !important;
+}

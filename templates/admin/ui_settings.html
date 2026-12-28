@@ -4,8 +4,9 @@
 
 {% block content %}
 <div class="page-header">
-    <p class="page-description">Customize button text, labels, colors, and other UI elements across your entire site — changes apply instantly without editing code.</p>
+    <p class="page-description">Customize labels and the global colors, font, and corner style used across CURYENT pages. Save your changes, then refresh open pages to see them.</p>
 </div>
+<div class="alert alert-info"><i class="fas fa-paint-brush"></i> Global appearance settings apply to the homepage, account pages, bookings, profiles, chat, notifications, community pages, and the admin panel. Passwords, payment behavior, and other application rules are not changed here.</div>
 
 <!-- Category Tabs -->
 <div class="category-tabs">
@@ -42,6 +43,17 @@
                                onchange="syncTextToColor('{{ item.key }}', this.value)"
                                placeholder="#hex color">
                     </div>
+                    {% elif item.key == 'font_family' %}
+                    <select id="config_{{ item.key }}" data-key="{{ item.key }}">
+                        <option value="system" {% if item.value == 'system' %}selected{% endif %}>System sans-serif</option>
+                        <option value="serif" {% if item.value == 'serif' %}selected{% endif %}>Serif</option>
+                        <option value="rounded" {% if item.value == 'rounded' %}selected{% endif %}>Rounded sans-serif</option>
+                    </select>
+                    {% elif item.key == 'corner_radius' %}
+                    <input type="range" id="config_{{ item.key }}" data-key="{{ item.key }}"
+                           min="0" max="24" step="1" value="{{ item.value }}"
+                           oninput="document.getElementById('radiusValue').textContent = this.value + 'px'">
+                    <output id="radiusValue">{{ item.value }}px</output>
                     {% else %}
                     <input type="text" id="config_{{ item.key }}" value="{{ item.value }}"
                            data-key="{{ item.key }}"
@@ -99,10 +111,9 @@ function syncTextToColor(key, value) {
 
 function saveCategory(category) {
     const section = document.querySelector(`.config-section[data-category="${category}"]`);
-    const inputs = section.querySelectorAll('input[type="text"][data-key]');
     const data = {};
 
-    inputs.forEach(input => {
+    section.querySelectorAll('[data-key]').forEach(input => {
         data[input.dataset.key] = input.value;
     });
 
@@ -129,10 +140,9 @@ function saveCategory(category) {
 }
 
 function saveAllConfigs() {
-    const allInputs = document.querySelectorAll('input[type="text"][data-key]');
     const data = {};
 
-    allInputs.forEach(input => {
+    document.querySelectorAll('[data-key]').forEach(input => {
         data[input.dataset.key] = input.value;
     });
 

@@ -9,7 +9,7 @@ import sqlite3
 from datetime import datetime, timezone
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZipFile
-from flask import Blueprint, render_template, jsonify, request, session, redirect, url_for, send_file
+from flask import Blueprint, current_app, render_template, jsonify, request, session, redirect, url_for, send_file
 import templates.admin.admin_db as admin_db
 import templates.account.db as main_db
 import templates.book.book as book_module
@@ -19,6 +19,41 @@ import templates.notifications.noti as noti_module
 import templates.social.social as social_module
 
 admin_bp = Blueprint('admin', __name__, url_prefix='/admin')
+
+GLOBAL_THEME_DEFAULTS = {
+    'color_primary': '#6366f1',
+    'color_secondary': '#8b5cf6',
+    'color_background': '#0f172a',
+    'color_surface': '#1e293b',
+    'color_text': '#e2e8f0',
+    'color_muted': '#94a3b8',
+    'color_border': '#334155',
+    'color_button_bg': '#6366f1',
+    'color_button_text': '#ffffff',
+}
+GLOBAL_THEME_FONTS = {
+    'system': "'Segoe UI', -apple-system, BlinkMacSystemFont, 'Roboto', sans-serif",
+    'serif': "Georgia, 'Times New Roman', serif",
+    'rounded': "'Trebuchet MS', 'Segoe UI', sans-serif",
+}
+
+
+@admin_bp.after_app_request
+def inject_site_theme_stylesheet(response):
+    """Apply the admin-configured theme stylesheet to all rendered app pages."""
+    if response.content_type and 'text/html' in response.content_type:
+        try:
+            html = response.get_data(as_text=True)
+            theme_styles = (
+                '<link rel="stylesheet" href="/static/css/site-theme.css">'
+                '<link rel="stylesheet" href="/admin/api/public/theme.css">'
+            )
+            if '</head>' in html and '/static/css/site-theme.css' not in html:
+                html = html.replace('</head>', theme_styles + '\n</head>', 1)
+                response.set_data(html.encode('utf-8'))
+        except Exception:
+            current_app.logger.exception('Unable to inject the global theme stylesheet')
+    return response
 
 
 # =========================
@@ -1111,6 +1146,51 @@ def ui_settings():
     return render_template('admin/ui_settings.html', configs=configs, categories=categories)
 
 
+def _validate_global_theme_value(key, value):
+    """Reject unsafe theme values before they can be stored or emitted as CSS."""
+    if key in GLOBAL_THEME_DEFAULTS:
+        return isinstance(value, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', value) is not None
+    if key == 'font_family':
+        return isinstance(value, str) and value in GLOBAL_THEME_FONTS
+    if key == 'corner_radius':
+        if not isinstance(value, str) or not re.fullmatch(r'\d{1,2}', value):
+            return False
+        return 0 <= int(value) <= 24
+    return True
+
+
+@admin_bp.route('/api/public/theme.css', methods=['GET'])
+def api_public_theme_css():
+    """Return validated theme variables used by the shared site stylesheet."""
+    configs = admin_db.get_all_configs()
+    values = {
+        item['key']: item['value']
+        for items in configs.values()
+        for item in items
+    }
+
+    variables = {}
+    for key, default in GLOBAL_THEME_DEFAULTS.items():
+        value = values.get(key, default)
+        if not _validate_global_theme_value(key, value):
+            value = default
+        variable = '--curyent-' + key.removeprefix('color_').replace('_', '-')
+        variables[variable] = value
+
+    font = values.get('font_family', 'system')
+    variables['--curyent-font-family'] = GLOBAL_THEME_FONTS.get(font, GLOBAL_THEME_FONTS['system'])
+    radius = values.get('corner_radius', '12')
+    if not _validate_global_theme_value('corner_radius', radius):
+        radius = '12'
+    variables['--curyent-corner-radius'] = f'{radius}px'
+
+    css = ':root {\n' + ''.join(f'  {key}: {value};\n' for key, value in variables.items()) + '}\n'
+    response = current_app.response_class(css, mimetype='text/css')
+    response.headers['Cache-Control'] = 'no-store, max-age=0'
+    response.headers['Pragma'] = 'no-cache'
+    return response
+
+
 @admin_bp.route('/api/ui-config', methods=['GET'])
 @require_admin
 def api_get_ui_config():
@@ -1140,8 +1220,12 @@ def api_public_ui_config():
 @require_admin
 def api_update_ui_config(key):
     """Update a UI config value."""
-    data = request.get_json()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'error': 'A settings object is required.'}), 400
     value = data.get('value', '')
+    if not _validate_global_theme_value(key, value):
+        return jsonify({'success': False, 'error': 'Invalid theme setting value.'}), 400
     admin_db.update_config(key, value)
     return jsonify({'success': True})
 
@@ -1150,7 +1234,11 @@ def api_update_ui_config(key):
 @require_admin
 def api_update_ui_config_batch():
     """Update multiple UI config values at once."""
-    data = request.get_json()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'error': 'A settings object is required.'}), 400
+    if any(not _validate_global_theme_value(key, value) for key, value in data.items()):
+        return jsonify({'success': False, 'error': 'One or more theme setting values are invalid.'}), 400
     for key, value in data.items():
         admin_db.update_config(key, value)
     return jsonify({'success': True})

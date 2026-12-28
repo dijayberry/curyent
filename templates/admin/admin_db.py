@@ -45,10 +45,8 @@ def init_db():
         )
     ''')
 
-    # Seed default UI config values if table is empty
-    cursor.execute('SELECT COUNT(*) as count FROM ui_config')
-    if cursor.fetchone()['count'] == 0:
-        default_configs = [
+    # Add missing UI settings without overwriting values already customized by an admin.
+    default_configs = [
             # Navigation labels
             ('nav_home_label', 'Home', 'navigation', 'Home button label'),
             ('nav_bookings_label', 'Bookings', 'navigation', 'Bookings button label'),
@@ -116,15 +114,20 @@ def init_db():
             ('color_primary', '#6366f1', 'colors', 'Primary brand color'),
             ('color_secondary', '#8b5cf6', 'colors', 'Secondary brand color'),
             ('color_background', '#0f172a', 'colors', 'Background color'),
+            ('color_surface', '#1e293b', 'colors', 'Cards and panels background color'),
             ('color_text', '#e2e8f0', 'colors', 'Text color'),
+            ('color_muted', '#94a3b8', 'colors', 'Secondary text color'),
+            ('color_border', '#334155', 'colors', 'Borders and outlines color'),
             ('color_button_bg', '#6366f1', 'colors', 'Button background color'),
             ('color_button_text', '#ffffff', 'colors', 'Button text color'),
+            ('font_family', 'system', 'appearance', 'Site font family'),
+            ('corner_radius', '12', 'appearance', 'UI corner radius in pixels (0–24)'),
         ]
-        for key, value, category, description in default_configs:
-            cursor.execute(
-                'INSERT INTO ui_config (key, value, category, description) VALUES (?, ?, ?, ?)',
-                (key, value, category, description)
-            )
+    for key, value, category, description in default_configs:
+        cursor.execute(
+            'INSERT OR IGNORE INTO ui_config (key, value, category, description) VALUES (?, ?, ?, ?)',
+            (key, value, category, description)
+        )
 
     conn.commit()
     conn.close()
