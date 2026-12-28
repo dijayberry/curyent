@@ -70,6 +70,7 @@
 
 **2. Manage the Platform**
 - **Dashboard**: View overall statistics — total users, bookings, conversations, and more
+- **Analytics**: View successful public page views, approximate unique browsers, registrations, and daily trends. Collection begins after deployment; known crawlers and administrative/API/static requests are excluded where detectable.
 - **Databases**: Browse and manage data across 7 SQLite databases
 - **Users**: Add, edit, or remove user accounts
 - **Bookings**: Monitor bookings and service approvals; payment and payout statuses are callback-confirmed

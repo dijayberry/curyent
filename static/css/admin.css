@@ -551,6 +551,26 @@ body {
     background: #334155;
 }
 
+.analytics-table-card {
+    overflow: hidden;
+}
+
+.analytics-notice {
+    margin-bottom: 20px;
+    padding: 16px 20px;
+    border: 1px solid rgba(251, 191, 36, 0.4);
+    border-radius: 10px;
+    background: rgba(251, 191, 36, 0.1);
+    color: #fde68a;
+}
+
+.analytics-footnote {
+    padding: 16px 20px;
+    color: #94a3b8;
+    font-size: 13px;
+    line-height: 1.6;
+}
+
 .null-value {
     color: #64748b;
     font-style: italic;

@@ -2,6 +2,8 @@ import sqlite3
 import os
 import secrets
 import time
+import hashlib
+from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 from werkzeug.security import generate_password_hash, check_password_hash
 
@@ -227,6 +229,23 @@ def init_db():
         )
     ''')
 
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS site_daily_analytics (
+            day TEXT PRIMARY KEY,
+            page_views INTEGER NOT NULL DEFAULT 0,
+            registrations INTEGER NOT NULL DEFAULT 0
+        )
+    ''')
+
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS site_daily_visitors (
+            day TEXT NOT NULL,
+            visitor_hash TEXT NOT NULL,
+            PRIMARY KEY (day, visitor_hash)
+        )
+    ''')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_site_daily_visitors_day ON site_daily_visitors(day)')
+
     # Create event_venues table for venue data
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS event_venues (
@@ -301,6 +320,105 @@ def init_db():
 
     conn.commit()
     conn.close()
+
+
+def record_site_page_view(visitor_id, visit_date=None):
+    """Record an eligible page view and one anonymous unique visitor per day."""
+    if not visitor_id:
+        return
+    if visit_date is None:
+        visit_date = datetime.now(timezone.utc).date().isoformat()
+    visitor_hash = hashlib.sha256(visitor_id.encode('utf-8')).hexdigest()
+    conn = get_db()
+    try:
+        conn.execute('''
+            INSERT INTO site_daily_analytics (day, page_views)
+            VALUES (?, 1)
+            ON CONFLICT(day) DO UPDATE SET page_views = page_views + 1
+        ''', (visit_date,))
+        conn.execute(
+            'INSERT OR IGNORE INTO site_daily_visitors (day, visitor_hash) VALUES (?, ?)',
+            (visit_date, visitor_hash),
+        )
+        conn.execute(
+            "DELETE FROM site_daily_visitors WHERE day < date(?, '-29 days')",
+            (visit_date,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_site_analytics(days=30, today=None):
+    """Return page-view, approximate visitor, and signup totals for a short period."""
+    days = max(1, min(int(days), 30))
+    end_date = date.fromisoformat(today) if today else datetime.now(timezone.utc).date()
+    start_date = end_date - timedelta(days=days - 1)
+    start_day = start_date.isoformat()
+    end_day = end_date.isoformat()
+
+    conn = get_db()
+    try:
+        stat_rows = conn.execute('''
+            SELECT day, page_views, registrations
+            FROM site_daily_analytics
+            WHERE day BETWEEN ? AND ?
+        ''', (start_day, end_day)).fetchall()
+        visitor_rows = conn.execute('''
+            SELECT day, COUNT(*) AS unique_visitors
+            FROM site_daily_visitors
+            WHERE day BETWEEN ? AND ?
+            GROUP BY day
+        ''', (start_day, end_day)).fetchall()
+        period_unique_visitors = conn.execute('''
+            SELECT COUNT(DISTINCT visitor_hash)
+            FROM site_daily_visitors
+            WHERE day BETWEEN ? AND ?
+        ''', (start_day, end_day)).fetchone()[0]
+    finally:
+        conn.close()
+
+    by_day = {
+        (start_date + timedelta(days=index)).isoformat(): {
+            'page_views': 0, 'unique_visitors': 0, 'registrations': 0,
+        }
+        for index in range(days)
+    }
+    for row in stat_rows:
+        by_day[row['day']]['page_views'] = row['page_views']
+        by_day[row['day']]['registrations'] = row['registrations']
+    for row in visitor_rows:
+        by_day[row['day']]['unique_visitors'] = row['unique_visitors']
+
+    period = {
+        key: sum(values[key] for values in by_day.values())
+        for key in ('page_views', 'unique_visitors', 'registrations')
+    }
+    period['unique_visitors'] = period_unique_visitors
+    conversion_percentage = round(
+        period['registrations'] / period['unique_visitors'] * 100, 1
+    ) if period['unique_visitors'] else 0
+    return {
+        'today': by_day[end_day],
+        'period': period,
+        'conversion_percentage': conversion_percentage,
+        'days': [
+            {'date': day, **by_day[day]}
+            for day in reversed(list(by_day))
+        ],
+        'period_days': days,
+    }
+
+
+def _record_successful_registration(cursor, registered_on=None):
+    """Increment the signup metric inside the same transaction as account creation."""
+    if registered_on is None:
+        registered_on = datetime.now(timezone.utc).date().isoformat()
+    cursor.execute('''
+        INSERT INTO site_daily_analytics (day, registrations)
+        VALUES (?, 1)
+        ON CONFLICT(day) DO UPDATE SET registrations = registrations + 1
+    ''', (registered_on,))
 
 
 def create_device_subscription_payment(device_hash, phone, now=None):
@@ -521,6 +639,8 @@ def register_user(username, email, password, role, phone=None, location=None, pr
                 INSERT INTO device_account_links (device_hash, user_id, created_at)
                 VALUES (?, ?, ?)
             ''', (device_hash, user_id, time.time()))
+
+        _record_successful_registration(cursor)
 
         conn.commit()
         conn.close()

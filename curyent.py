@@ -1,5 +1,6 @@
 import os
 from flask import Flask, render_template, send_from_directory, session, request, jsonify
+import templates.account.db as account_db
 from templates.account import account_bp
 from templates.book import book_bp
 from templates.profile import profile_bp
@@ -8,6 +9,7 @@ from templates.notifications import notifications_bp
 from templates.admin import admin_bp
 from templates.social import social_bp
 from seo import canonical_domain_redirect, seo_bp
+from analytics import install_analytics_tracking
 
 app = Flask(__name__)
 app.secret_key = os.environ.get('SECRET_KEY')
@@ -55,6 +57,9 @@ def inject_page_loader(response):
             # If injection fails, continue without the loader
             pass
     return response
+
+
+install_analytics_tracking(app, account_db.record_site_page_view)
 
 @app.route('/')
 def home():

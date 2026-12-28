@@ -69,6 +69,14 @@ def dashboard():
     return render_template('admin/dashboard.html', stats=stats)
 
 
+@admin_bp.route('/analytics')
+@require_admin
+def analytics():
+    """Show privacy-minimal visitor and successful-registration totals."""
+    report = main_db.get_site_analytics(days=30)
+    return render_template('admin/analytics.html', report=report)
+
+
 def get_dashboard_stats():
     """Gather statistics from all databases."""
     stats = {}
