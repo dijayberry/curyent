@@ -294,6 +294,7 @@ def browse_table(db_name, table_name):
         total = cursor.fetchone()['count']
 
         conn.close()
+        page_end = min(offset + limit, total)
 
         return render_template(
             'admin/browse_table.html',
@@ -304,6 +305,7 @@ def browse_table(db_name, table_name):
             total=total,
             limit=limit,
             offset=offset,
+            page_end=page_end,
             search=search
         )
     except Exception as e:
