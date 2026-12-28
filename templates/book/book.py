@@ -140,7 +140,7 @@ def get_provider_rate(provider_id, booked_role):
             SELECT u.role, p.{rate_column} AS unit_rate{inventory_column}
             FROM users u
             JOIN {table_name} p ON p.user_id = u.id
-            WHERE u.id = ?
+            WHERE u.id = ? AND u.is_active = 1
         ''', (provider_id,)).fetchone()
     finally:
         conn.close()

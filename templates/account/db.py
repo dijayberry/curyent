@@ -86,6 +86,7 @@ def init_db():
             phone TEXT,
             location TEXT,
             profile_image TEXT,
+            is_active INTEGER NOT NULL DEFAULT 1,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
     ''')
@@ -93,6 +94,13 @@ def init_db():
     # Add title column to existing databases that don't have it
     try:
         cursor.execute("ALTER TABLE users ADD COLUMN title TEXT DEFAULT ''")
+        conn.commit()
+    except sqlite3.OperationalError:
+        pass  # Column already exists
+
+    # Existing accounts remain active unless an administrator suspends them.
+    try:
+        cursor.execute('ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1')
         conn.commit()
     except sqlite3.OperationalError:
         pass  # Column already exists
@@ -732,7 +740,7 @@ def get_webauthn_credential(credential_id):
             SELECT c.*, u.username
             FROM webauthn_credentials c
             JOIN users u ON u.id = c.user_id
-            WHERE c.credential_id = ?
+            WHERE c.credential_id = ? AND u.is_active = 1
         ''', (credential_id,)).fetchone()
         return dict(row) if row else None
     finally:
@@ -751,7 +759,8 @@ def complete_webauthn_authentication(ticket, credential_id, new_sign_count):
             conn.rollback()
             return False
         cursor.execute('''
-            UPDATE webauthn_credentials SET sign_count = ? WHERE credential_id = ?
+            UPDATE webauthn_credentials SET sign_count = ?
+            WHERE credential_id = ? AND user_id IN (SELECT id FROM users WHERE is_active = 1)
         ''', (new_sign_count, credential_id))
         if cursor.rowcount != 1:
             conn.rollback()
@@ -780,6 +789,16 @@ def get_user_by_email(email):
     user = cursor.fetchone()
     conn.close()
     return user
+
+
+def user_is_active(user_id):
+    """Return whether an account exists and is enabled for sign-in and use."""
+    conn = get_db()
+    try:
+        row = conn.execute('SELECT is_active FROM users WHERE id = ?', (user_id,)).fetchone()
+        return bool(row and row['is_active'])
+    finally:
+        conn.close()
 
 
 # =========================
@@ -865,7 +884,8 @@ def login_user(identifier, password):
     """
     conn = get_db()
     cursor = conn.cursor()
-    cursor.execute('SELECT * FROM users WHERE email = ? OR username = ?', (identifier, identifier))
+    cursor.execute('SELECT * FROM users WHERE (email = ? OR username = ?) AND is_active = 1',
+                   (identifier, identifier))
     user = cursor.fetchone()
     conn.close()
     

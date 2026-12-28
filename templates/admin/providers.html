@@ -1,0 +1,124 @@
+{% extends "admin/base.html" %}
+
+{% block title %}Provider Profiles{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <p class="page-description">Review provider business details and pricing without changing login credentials or private identity documents.</p>
+</div>
+
+<div class="table-toolbar">
+    <form class="search-form" method="GET">
+        <div class="search-input-wrapper">
+            <i class="fas fa-search"></i>
+            <input type="text" name="search" value="{{ search }}" placeholder="Search providers...">
+        </div>
+        <select name="role" class="filter-select">
+            <option value="">All Provider Types</option>
+            {% for role_value, role_label in [('dj', 'DJ'), ('venue', 'Venue'), ('photographer', 'Photographer'), ('tent', 'Tent rental'), ('caterer', 'Caterer')] %}
+            <option value="{{ role_value }}" {% if role == role_value %}selected{% endif %}>{{ role_label }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-primary">Filter</button>
+        {% if search or role %}<a href="/admin/providers" class="btn btn-secondary">Clear</a>{% endif %}
+    </form>
+    <div class="pagination-info">{{ providers | length }} provider profiles</div>
+</div>
+
+<div class="data-table-wrapper">
+    <table class="data-table">
+        <thead><tr><th>ID</th><th>Business / Provider</th><th>Type</th><th>Location</th><th>Price</th><th>Profile</th><th>Actions</th></tr></thead>
+        <tbody>
+            {% for provider in providers %}
+            <tr>
+                <td>{{ provider.id }}</td>
+                <td><strong>{{ provider.profile_name }}</strong><br><small>{{ provider.username }} · {{ provider.email }}</small></td>
+                <td><span class="role-badge role-{{ provider.role }}">{{ provider.role | capitalize }}</span></td>
+                <td>{{ provider.location or '-' }}</td>
+                <td>{% if provider.price is not none %}KES {{ '%.2f'|format(provider.price) }}<br><small>{{ provider.price_label }}</small>{% else %}-{% endif %}</td>
+                <td>{% if provider.has_profile %}<span class="status-badge status-active">Available</span>{% else %}<span class="status-badge status-pending">Profile data missing</span>{% endif %}</td>
+                <td><button class="btn btn-sm btn-info" onclick="editProvider({{ provider.id }})"><i class="fas fa-edit"></i> Edit</button></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="7" class="empty-state"><i class="fas fa-store"></i>No matching provider profiles found.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div class="modal" id="editProviderModal">
+    <div class="modal-content modal-lg">
+        <div class="modal-header">
+            <h3><i class="fas fa-store"></i> Edit Provider Profile</h3>
+            <button class="modal-close" onclick="closeModal('editProviderModal')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <p id="providerEditorName" class="page-description"></p>
+            <div id="providerFields" class="config-grid"></div>
+            <p class="page-description">National ID details and verification images are not editable here. Price changes affect future booking quotes only; existing bookings keep their saved amounts.</p>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" onclick="closeModal('editProviderModal')">Cancel</button>
+            <button class="btn btn-primary" onclick="saveProvider()"><i class="fas fa-save"></i> Save Profile</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let activeProviderId = null;
+
+function editProvider(providerId) {
+    fetch('/admin/api/providers/' + providerId)
+        .then(response => response.json().then(data => ({response, data})))
+        .then(({response, data}) => {
+            if (!response.ok) throw new Error(data.error || 'Could not load provider');
+            activeProviderId = data.id;
+            document.getElementById('providerEditorName').textContent = data.username + ' · ' + data.role;
+            const container = document.getElementById('providerFields');
+            container.replaceChildren();
+            data.fields.forEach(field => {
+                const group = document.createElement('div');
+                group.className = 'config-item';
+                const label = document.createElement('label');
+                label.textContent = field.label;
+                const input = document.createElement(['event_description', 'photographer_description', 'tent_description', 'caterer_description', 'amenities', 'services', 'menu_items', 'dietary_options', 'camera_equipment', 'additional_equipment', 'delivery_areas'].includes(field.key) ? 'textarea' : 'input');
+                input.dataset.fieldKey = field.key;
+                if (input.tagName === 'INPUT') {
+                    input.type = ['integer', 'number', 'price'].includes(field.kind) ? 'number' : 'text';
+                    if (field.kind === 'integer') input.step = '1';
+                    if (field.kind === 'price' || field.kind === 'number') input.step = 'any';
+                    if (field.kind === 'price') input.min = '0.01';
+                    if (field.kind === 'integer') input.min = '0';
+                }
+                input.value = field.value ?? '';
+                group.append(label, input);
+                container.appendChild(group);
+            });
+            openModal('editProviderModal');
+        })
+        .catch(error => showToast('Error loading provider: ' + error.message, 'error'));
+}
+
+function saveProvider() {
+    const profile = {};
+    document.querySelectorAll('#providerFields [data-field-key]').forEach(input => {
+        profile[input.dataset.fieldKey] = input.value;
+    });
+    fetch('/admin/api/providers/' + activeProviderId, {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({profile})
+    })
+    .then(response => response.json().then(data => ({response, data})))
+    .then(({response, data}) => {
+        if (!response.ok || !data.success) throw new Error(data.message || 'Update failed');
+        showToast('Provider profile updated', 'success');
+        closeModal('editProviderModal');
+        setTimeout(() => location.reload(), 500);
+    })
+    .catch(error => showToast('Error saving provider: ' + error.message, 'error'));
+}
+</script>
+{% endblock %}

@@ -93,6 +93,9 @@ def load_device_profile():
         request.environ['curyent.new_device_cookie'] = True
     request.environ['curyent.device_token'] = token
     request.environ['curyent.device_hash'] = hashlib.sha256(token.encode('utf-8')).hexdigest()
+    user_id = session.get('user_id')
+    if user_id and request.endpoint != 'static' and not db.user_is_active(user_id):
+        session.clear()
 
 
 @account_bp.after_app_request

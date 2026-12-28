@@ -1,0 +1,68 @@
+{% extends "admin/base.html" %}
+
+{% block title %}Community Management{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <p class="page-description">Review profile posts, user reviews, and follow relationships. Removing an item is permanent.</p>
+</div>
+<div class="table-toolbar">
+    <form class="search-form" method="GET">
+        <div class="search-input-wrapper"><i class="fas fa-search"></i><input type="text" name="search" value="{{ search }}" placeholder="Search captions, reviews, or users..."></div>
+        <button type="submit" class="btn btn-primary">Search</button>
+        {% if search %}<a href="/admin/community" class="btn btn-secondary">Clear</a>{% endif %}
+    </form>
+</div>
+
+<div class="dashboard-card">
+    <div class="card-header"><h3><i class="fas fa-images"></i> Profile Posts</h3></div>
+    <div class="data-table-wrapper"><table class="data-table">
+        <thead><tr><th>ID</th><th>Member</th><th>Caption</th><th>Image path</th><th>Created</th><th>Action</th></tr></thead>
+        <tbody>{% for post in posts %}<tr>
+            <td>{{ post.id }}</td><td>{{ post.username or ('User ' ~ post.user_id) }}</td><td>{{ post.caption or '-' }}</td>
+            <td>{{ post.image_path }}</td><td>{{ post.created_at or '-' }}</td>
+            <td><button class="btn btn-sm btn-danger" onclick="deleteCommunityItem('posts', {{ post.id }})">Remove</button></td>
+        </tr>{% else %}<tr><td colspan="6" class="empty-state">No posts found.</td></tr>{% endfor %}</tbody>
+    </table></div>
+</div>
+
+<div class="dashboard-card">
+    <div class="card-header"><h3><i class="fas fa-star"></i> User Reviews</h3></div>
+    <div class="data-table-wrapper"><table class="data-table">
+        <thead><tr><th>ID</th><th>Reviewer</th><th>Reviewed user</th><th>Rating</th><th>Comment</th><th>Created</th><th>Action</th></tr></thead>
+        <tbody>{% for review in reviews %}<tr>
+            <td>{{ review.id }}</td><td>{{ review.reviewer or ('User ' ~ review.from_user_id) }}</td><td>{{ review.recipient or ('User ' ~ review.user_id) }}</td>
+            <td>{{ review.rating }}/5</td><td>{{ review.comment or '-' }}</td><td>{{ review.created_at or '-' }}</td>
+            <td><button class="btn btn-sm btn-danger" onclick="deleteCommunityItem('reviews', {{ review.id }})">Remove</button></td>
+        </tr>{% else %}<tr><td colspan="7" class="empty-state">No reviews found.</td></tr>{% endfor %}</tbody>
+    </table></div>
+</div>
+
+<div class="dashboard-card">
+    <div class="card-header"><h3><i class="fas fa-user-group"></i> Follows</h3></div>
+    <div class="data-table-wrapper"><table class="data-table">
+        <thead><tr><th>ID</th><th>Following</th><th>Followed user</th><th>Status</th><th>Created</th><th>Action</th></tr></thead>
+        <tbody>{% for follow in follows %}<tr>
+            <td>{{ follow.id }}</td><td>{{ follow.source_username or ('User ' ~ follow.user_id) }}</td><td>{{ follow.target_username or ('User ' ~ follow.friend_id) }}</td>
+            <td>{{ follow.status }}</td><td>{{ follow.created_at or '-' }}</td>
+            <td><button class="btn btn-sm btn-danger" onclick="deleteCommunityItem('follows', {{ follow.id }})">Remove</button></td>
+        </tr>{% else %}<tr><td colspan="6" class="empty-state">No follow records found.</td></tr>{% endfor %}</tbody>
+    </table></div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function deleteCommunityItem(type, itemId) {
+    if (!confirm('Permanently remove this ' + type.slice(0, -1) + '?')) return;
+    fetch('/admin/api/community/' + type + '/' + itemId, {method: 'DELETE'})
+        .then(response => response.json().then(data => ({response, data})))
+        .then(({response, data}) => {
+            if (!response.ok || !data.success) throw new Error(data.message || 'Removal failed');
+            showToast('Community item removed', 'success');
+            setTimeout(() => location.reload(), 400);
+        })
+        .catch(error => showToast('Error: ' + error.message, 'error'));
+}
+</script>
+{% endblock %}

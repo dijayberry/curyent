@@ -114,6 +114,19 @@ class ProviderDiscoveryTests(unittest.TestCase):
         self.assertNotIn(self.provider_ids['photographer'], provider_ids)
         self.assertIn(other_provider_id, provider_ids)
 
+    def test_suspended_provider_is_hidden_and_cannot_be_booked(self):
+        provider_id = self.provider_ids['venue']
+        conn = account_db.get_db()
+        conn.execute('UPDATE users SET is_active = 0 WHERE id = ?', (provider_id,))
+        conn.commit()
+        conn.close()
+
+        response = self.client.get('/api/users-by-role?role=venue')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(provider_id, {user['id'] for user in response.json['users']})
+        self.assertIsNone(book_module.get_provider_rate(provider_id, 'venue'))
+
 
 if __name__ == '__main__':
     unittest.main()

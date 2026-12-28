@@ -123,10 +123,12 @@ def api_search():
     cursor.execute('''
         SELECT id, username, location, profile_image, title, role
         FROM users
-        WHERE LOWER(username) LIKE ?
+        WHERE is_active = 1 AND (
+           LOWER(username) LIKE ?
            OR LOWER(location) LIKE ?
            OR LOWER(COALESCE(title, '')) LIKE ?
            OR LOWER(role) LIKE ?
+        )
         ORDER BY CASE
             WHEN LOWER(username) = ? THEN 0
             WHEN LOWER(username) LIKE ? THEN 1
@@ -181,7 +183,7 @@ def api_users_by_role():
     main_cursor = main_conn.cursor()
 
     # Handle both 'event' and 'venue' roles, and both 'tents' and 'tent' roles
-    role_conditions = []
+    role_conditions = ['u.is_active = 1']
     role_params = []
     if role in ('venue', 'event'):
         role_conditions.append("u.role IN ('venue', 'event')")

@@ -71,11 +71,14 @@
 **2. Manage the Platform**
 - **Dashboard**: View overall statistics — total users, bookings, conversations, and more
 - **Analytics**: View successful public page views, approximate unique browsers, registrations, and daily trends. Collection begins after deployment; known crawlers and administrative/API/static requests are excluded where detectable.
-- **Databases**: Browse and manage data across 7 SQLite databases
-- **Users**: Add, edit, or remove user accounts
+- **Databases**: Browse non-secret records across 7 SQLite databases; password hashes, passkey material, national IDs, and API secrets are excluded from table data.
+- **Users**: Search, edit, suspend/reactivate, or remove user accounts. Suspended accounts cannot use password/passkey login; active sessions are cleared on their next request.
+- **Provider Profiles**: Review and update supported business profile and pricing fields. Price changes apply to future quotes; existing bookings retain their saved price snapshots.
 - **Bookings**: Monitor bookings and service approvals; payment and payout statuses are callback-confirmed
+- **Community**: Review and remove selected posts, reviews, and follow relationships
+- **Messages & Alerts**: Review recent conversations, remove selected messages, and manage notification read state. Conversation access is for legitimate support/moderation use.
 - **UI Settings**: Customize button text, section titles, colors, and labels without touching code
-- **System**: Reset databases and manage system operations
+- **System**: Download a private ZIP snapshot of all 7 SQLite databases before resetting; uploaded media and hosting secrets are not included. Reset databases and manage system operations.
 
 ---
 

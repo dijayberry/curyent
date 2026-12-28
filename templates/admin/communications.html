@@ -1,0 +1,125 @@
+{% extends "admin/base.html" %}
+
+{% block title %}Messages & Alerts{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <p class="page-description">Review the latest conversations and notifications. Use message access only for legitimate support or moderation needs.</p>
+</div>
+<div class="alert alert-info"><i class="fas fa-shield-alt"></i> Conversations contain private user messages. This page displays the latest 100 conversations and 200 notifications. Admin access is for operational review; avoid unnecessary access or sharing.</div>
+<div class="table-toolbar">
+    <form class="search-form" method="GET">
+        <div class="search-input-wrapper"><i class="fas fa-search"></i><input type="text" name="search" value="{{ search }}" placeholder="Search users, messages, or alerts..."></div>
+        <button type="submit" class="btn btn-primary">Search</button>
+        {% if search %}<a href="/admin/communications" class="btn btn-secondary">Clear</a>{% endif %}
+    </form>
+</div>
+
+<div class="dashboard-card">
+    <div class="card-header"><h3><i class="fas fa-comments"></i> Conversations</h3></div>
+    <div class="data-table-wrapper"><table class="data-table">
+        <thead><tr><th>ID</th><th>Participants</th><th>Messages</th><th>Latest message</th><th>Last activity</th><th>Action</th></tr></thead>
+        <tbody>{% for conversation in conversations %}<tr>
+            <td>{{ conversation.id }}</td><td>{{ conversation.user1_name }} · {{ conversation.user2_name }}</td>
+            <td>{{ conversation.message_count }}</td><td>{{ conversation.last_message or 'No messages yet' }}</td>
+            <td>{{ conversation.last_message_at or conversation.created_at }}</td>
+            <td><button class="btn btn-sm btn-info" onclick="viewConversation({{ conversation.id }})">Review</button></td>
+        </tr>{% else %}<tr><td colspan="6" class="empty-state">No conversations found.</td></tr>{% endfor %}</tbody>
+    </table></div>
+</div>
+
+<div class="dashboard-card">
+    <div class="card-header"><h3><i class="fas fa-bell"></i> Notifications</h3></div>
+    <div class="data-table-wrapper"><table class="data-table">
+        <thead><tr><th>ID</th><th>User</th><th>Title</th><th>Message</th><th>Type</th><th>Priority</th><th>State</th><th>Actions</th></tr></thead>
+        <tbody>{% for notification in notifications %}<tr>
+            <td>{{ notification.id }}</td><td>{{ notification.username }}</td><td>{{ notification.title }}</td><td>{{ notification.message }}</td>
+            <td>{{ notification.notification_type }}</td><td>{{ notification.priority }}</td><td>{{ 'Read' if notification.is_read else 'Unread' }}</td>
+            <td>
+                <button class="btn btn-sm btn-info" onclick="setNotificationRead({{ notification.id }}, {{ 0 if notification.is_read else 1 }})">Mark {{ 'unread' if notification.is_read else 'read' }}</button>
+                <button class="btn btn-sm btn-danger" onclick="deleteNotification({{ notification.id }})">Delete</button>
+            </td>
+        </tr>{% else %}<tr><td colspan="8" class="empty-state">No notifications found.</td></tr>{% endfor %}</tbody>
+    </table></div>
+</div>
+
+<div class="modal" id="conversationModal">
+    <div class="modal-content modal-lg">
+        <div class="modal-header"><h3><i class="fas fa-comments"></i> Conversation Review</h3><button class="modal-close" onclick="closeModal('conversationModal')">&times;</button></div>
+        <div class="modal-body" id="conversationMessages"></div>
+        <div class="modal-footer"><button class="btn btn-secondary" onclick="closeModal('conversationModal')">Close</button></div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function viewConversation(conversationId) {
+    fetch('/admin/api/conversations/' + conversationId)
+        .then(response => response.json().then(data => ({response, data})))
+        .then(({response, data}) => {
+            if (!response.ok) throw new Error(data.error || 'Could not load messages');
+            const container = document.getElementById('conversationMessages');
+            container.replaceChildren();
+            if (!data.messages.length) {
+                container.textContent = 'No messages in this conversation.';
+            }
+            data.messages.forEach(message => {
+                const item = document.createElement('article');
+                item.className = 'dashboard-card';
+                const sender = document.createElement('strong');
+                sender.textContent = data.participants[message.sender_id] || ('User ' + message.sender_id);
+                const body = document.createElement('p');
+                body.textContent = message.text;
+                body.style.whiteSpace = 'pre-wrap';
+                const date = document.createElement('small');
+                date.textContent = message.created_at || '';
+                const remove = document.createElement('button');
+                remove.className = 'btn btn-sm btn-danger';
+                remove.textContent = 'Remove message';
+                remove.addEventListener('click', () => deleteMessage(message.id, conversationId));
+                item.append(sender, body, date, remove);
+                container.appendChild(item);
+            });
+            openModal('conversationModal');
+        })
+        .catch(error => showToast('Error: ' + error.message, 'error'));
+}
+
+function deleteMessage(messageId, conversationId) {
+    if (!confirm('Permanently remove this message?')) return;
+    fetch('/admin/api/messages/' + messageId, {method: 'DELETE'})
+        .then(response => response.json().then(data => ({response, data})))
+        .then(({response, data}) => {
+            if (!response.ok || !data.success) throw new Error(data.message || 'Could not remove message');
+            showToast('Message removed', 'success');
+            viewConversation(conversationId);
+        })
+        .catch(error => showToast('Error: ' + error.message, 'error'));
+}
+
+function setNotificationRead(notificationId, isRead) {
+    fetch('/admin/api/notifications/' + notificationId, {
+        method: 'PUT', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({is_read: Boolean(isRead)})
+    })
+    .then(response => response.json().then(data => ({response, data})))
+    .then(({response, data}) => {
+        if (!response.ok || !data.success) throw new Error(data.message || 'Could not update notification');
+        location.reload();
+    })
+    .catch(error => showToast('Error: ' + error.message, 'error'));
+}
+
+function deleteNotification(notificationId) {
+    if (!confirm('Permanently delete this notification?')) return;
+    fetch('/admin/api/notifications/' + notificationId, {method: 'DELETE'})
+        .then(response => response.json().then(data => ({response, data})))
+        .then(({response, data}) => {
+            if (!response.ok || !data.success) throw new Error(data.message || 'Could not delete notification');
+            location.reload();
+        })
+        .catch(error => showToast('Error: ' + error.message, 'error'));
+}
+</script>
+{% endblock %}

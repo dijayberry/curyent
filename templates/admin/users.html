@@ -4,7 +4,7 @@
 
 {% block content %}
 <div class="page-header">
-    <p class="page-description">Manage all registered users — edit details, change roles, or remove users.</p>
+    <p class="page-description">Manage registered accounts — edit details, suspend or reactivate access, or remove users. Suspension blocks password and passkey sign-in and clears an existing session on the next request.</p>
 </div>
 
 <div class="table-toolbar">
@@ -37,6 +37,7 @@
                 <th>Phone</th>
                 <th>Location</th>
                 <th>Joined</th>
+                <th>Status</th>
                 <th>Actions</th>
             </tr>
         </thead>
@@ -62,12 +63,16 @@
                 <td>{{ user.phone or '-' }}</td>
                 <td>{{ user.location or '-' }}</td>
                 <td>{{ user.created_at[:10] if user.created_at else '-' }}</td>
+                <td><span class="status-badge {{ 'status-active' if user.is_active else 'status-suspended' }}">{{ 'Active' if user.is_active else 'Suspended' }}</span></td>
                 <td>
                     <div class="action-buttons">
                         <button class="btn btn-sm btn-info" onclick="editUser({{ user.id }})" title="Edit">
                             <i class="fas fa-edit"></i>
                         </button>
-                        <button class="btn btn-sm btn-danger" onclick="deleteUser({{ user.id }}, '{{ user.username }}')" title="Delete">
+                        <button class="btn btn-sm {{ 'btn-warning' if user.is_active else 'btn-success' }}" onclick="toggleUserSuspension({{ user.id }}, {{ 'false' if user.is_active else 'true' }})" title="{{ 'Suspend' if user.is_active else 'Reactivate' }}">
+                            <i class="fas {{ 'fa-user-slash' if user.is_active else 'fa-user-check' }}"></i>
+                        </button>
+                        <button class="btn btn-sm btn-danger js-delete-user" data-user-id="{{ user.id }}" data-username="{{ user.username }}" title="Delete">
                             <i class="fas fa-trash"></i>
                         </button>
                     </div>
@@ -76,7 +81,7 @@
             {% endfor %}
             {% else %}
             <tr>
-                <td colspan="8" class="empty-state">
+                <td colspan="9" class="empty-state">
                     <i class="fas fa-users"></i>
                     No users found
                 </td>
@@ -194,6 +199,23 @@ function saveUser() {
     });
 }
 
+function toggleUserSuspension(userId, shouldActivate) {
+    const action = shouldActivate ? 'reactivate' : 'suspend';
+    if (!confirm('Are you sure you want to ' + action + ' this account?')) return;
+    fetch('/admin/api/users/' + userId, {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({is_active: shouldActivate ? 1 : 0})
+    })
+    .then(response => response.json().then(data => ({response, data})))
+    .then(({response, data}) => {
+        if (!response.ok || !data.success) throw new Error(data.message || 'Account status update failed');
+        showToast(shouldActivate ? 'Account reactivated' : 'Account suspended', 'success');
+        setTimeout(() => location.reload(), 500);
+    })
+    .catch(error => showToast('Error updating account: ' + error.message, 'error'));
+}
+
 function deleteUser(userId, username) {
     if (confirm('Are you sure you want to delete user "' + username + '"? This will remove all their data including bookings, messages, and notifications.')) {
         fetch('/admin/api/users/' + userId, {
@@ -211,5 +233,9 @@ function deleteUser(userId, username) {
         });
     }
 }
+
+document.querySelectorAll('.js-delete-user').forEach(button => {
+    button.addEventListener('click', () => deleteUser(button.dataset.userId, button.dataset.username));
+});
 </script>
 {% endblock %}
