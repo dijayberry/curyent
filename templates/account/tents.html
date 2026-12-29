@@ -8,20 +8,20 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="/static/css/djs.css">
     <link rel="stylesheet" href="/static/css/footer.css">
+    <link rel="stylesheet" href="/static/css/registration.css">
 </head>
 <body>
 
     <div class="profile-container">
 
-        <!-- Back to Home -->
-        <a href="/role" class="back-btn">
-            <i class="fas fa-arrow-left"></i> Back
-        </a>
-
-        <!-- Sign In Button -->
-        <a href="/account/logi" class="signin-btn">
-            <i class="fas fa-sign-in-alt"></i> Sign In
-        </a>
+        <div class="registration-top-actions">
+            <a href="/role" class="back-btn">
+                <i class="fas fa-arrow-left"></i> Back
+            </a>
+            <a href="/account/logi" class="signin-btn">
+                <i class="fas fa-sign-in-alt"></i> {{ registration_signin_label|default('Sign In') }}
+            </a>
+        </div>
 
         <!-- Profile Header -->
         <div class="profile-header">

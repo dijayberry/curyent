@@ -15,6 +15,18 @@ account_bp = Blueprint('account', __name__)
 DEVICE_COOKIE_NAME = 'curyent_device_id'
 DEVICE_COOKIE_MAX_AGE = 365 * 24 * 60 * 60
 
+
+@account_bp.context_processor
+def inject_registration_ui_settings():
+    """Expose the admin-configured Sign In label on account pages."""
+    try:
+        import templates.admin.admin_db as admin_db
+        label = admin_db.get_config('nav_signin_label') or 'Sign In'
+    except Exception:
+        label = 'Sign In'
+    return {'registration_signin_label': label}
+
+
 REGISTRATION_PATHS = {
     '/account/client', '/account/djs', '/account/venue',
     '/account/photographer', '/account/tents', '/account/caterer',
