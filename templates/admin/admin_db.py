@@ -102,6 +102,7 @@ def init_db():
             # Site branding
             ('site_title', 'CURYENT - Event Networking', 'branding', 'Browser tab title'),
             ('site_name', 'CURYENT', 'branding', 'Site name/logo text'),
+            ('site_meta_description', 'Find and book trusted DJs, venues, photographers, tent rentals, and caterers for events across Kenya.', 'branding', 'Site-wide search description (up to 180 characters)'),
 
             # Loading messages
             ('loading_djs', 'Loading DJs...', 'loading', 'DJs loading message'),

@@ -3,10 +3,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from flask import Flask
+from flask import Flask, render_template
 
 import templates.admin.admin as admin_module
 from templates.admin.admin import admin_bp
+from seo import DEFAULT_SITE_META_DESCRIPTION, apply_site_meta_description
 
 
 class GlobalThemeTests(unittest.TestCase):
@@ -27,6 +28,23 @@ class GlobalThemeTests(unittest.TestCase):
         @app.route('/theme-test-page')
         def theme_test_page():
             return '<html><head></head><body>Theme test</body></html>'
+
+        @app.route('/page-without-description-test')
+        def page_without_description_test():
+            return '<html><head><title>Other page</title></head><body>Other page</body></html>'
+
+        @app.route('/home-content-test')
+        def home_content_test():
+            configs = admin_module.admin_db.get_all_configs()
+            ui = {item['key']: item['value'] for items in configs.values() for item in items}
+            return render_template('home/home.html', ui=ui, logged_in=False)
+
+        @app.after_request
+        def apply_test_site_description(response):
+            if response.content_type and 'text/html' in response.content_type:
+                description = admin_module.admin_db.get_config('site_meta_description') or DEFAULT_SITE_META_DESCRIPTION
+                response.set_data(apply_site_meta_description(response.get_data(as_text=True), description))
+            return response
 
         self.client = app.test_client()
         with self.client.session_transaction() as session:
@@ -94,6 +112,54 @@ class GlobalThemeTests(unittest.TestCase):
         self.assertIn('id="config_font_family"', html)
         self.assertIn('id="config_corner_radius"', html)
         self.assertIn('global colors, font, and corner style', html)
+
+    def test_site_description_can_be_changed_and_applies_to_all_pages(self):
+        settings_response = self.client.get('/admin/ui-settings')
+        self.assertIn(b'id="config_site_meta_description"', settings_response.data)
+
+        update_response = self.client.put(
+            '/admin/api/ui-config/site_meta_description',
+            json={'value': 'A new site description for event planning in Kenya.'},
+        )
+        public_config_response = self.client.get('/admin/api/public/ui-config')
+
+        self.assertEqual(update_response.status_code, 200)
+        self.assertEqual(
+            public_config_response.get_json()['site_meta_description'],
+            'A new site description for event planning in Kenya.',
+        )
+        for path in (
+            '/home-content-test',
+            '/page-without-description-test',
+            '/theme-test-page',
+            '/admin/ui-settings',
+        ):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertIn(
+                    b'content="A new site description for event planning in Kenya."',
+                    response.data,
+                )
+
+    def test_site_description_replaces_existing_tag_and_escapes_markup(self):
+        document = '<html><head><meta name="description" content="Old description"></head></html>'
+
+        updated = apply_site_meta_description(document, 'CURYENT <events> & bookings')
+
+        self.assertIn('content="CURYENT &lt;events&gt; &amp; bookings"', updated)
+        self.assertNotIn('Old description', updated)
+        self.assertEqual(updated.count('name="description"'), 1)
+
+    def test_site_description_rejects_control_characters_and_long_values(self):
+        original = admin_module.admin_db.get_config('site_meta_description')
+        for value in ('line one\nline two', 'x' * 181):
+            with self.subTest(value_length=len(value)):
+                response = self.client.put(
+                    '/admin/api/ui-config/site_meta_description',
+                    json={'value': value},
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(admin_module.admin_db.get_config('site_meta_description'), original)
 
 
 if __name__ == '__main__':

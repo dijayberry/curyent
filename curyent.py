@@ -8,7 +8,12 @@ from templates.chat import chat_bp
 from templates.notifications import notifications_bp
 from templates.admin import admin_bp
 from templates.social import social_bp
-from seo import canonical_domain_redirect, seo_bp
+from seo import (
+    DEFAULT_SITE_META_DESCRIPTION,
+    apply_site_meta_description,
+    canonical_domain_redirect,
+    seo_bp,
+)
 from analytics import install_analytics_tracking
 
 app = Flask(__name__)
@@ -33,28 +38,36 @@ app.before_request(canonical_domain_redirect)
 
 @app.after_request
 def inject_page_loader(response):
-    """Inject the CURYENT page loader CSS and JS into all HTML responses."""
+    """Apply site-wide metadata and inject the page loader into HTML responses."""
     if response.content_type and 'text/html' in response.content_type:
         try:
-            # Only inject for non-admin pages (admin has its own styling)
+            html = response.get_data(as_text=True)
+
+            try:
+                from templates.admin.admin_db import get_config
+
+                description = get_config('site_meta_description') or DEFAULT_SITE_META_DESCRIPTION
+                html = apply_site_meta_description(html, description)
+            except Exception:
+                pass
+
+            # Only inject the loader for non-admin pages (admin has its own styling)
             path = request.path
             if not path.startswith('/admin') and not path.startswith('/friends') and not path.startswith('/review') and not path.startswith('/api/friends'):
                 loader_css = '<link rel="stylesheet" href="/static/css/loader.css">'
                 loader_js = r'<script src="/static/js/loader.js"></script>'
-                
-                html = response.get_data(as_text=True)
-                
+
                 # Inject CSS right before </head>
                 if '</head>' in html:
                     html = html.replace('</head>', loader_css + '\n</head>')
-                
+
                 # Inject JS right after <body>
                 if '<body>' in html:
                     html = html.replace('<body>', '<body>' + loader_js)
-                
-                response.set_data(html.encode('utf-8'))
+
+            response.set_data(html.encode('utf-8'))
         except Exception:
-            # If injection fails, continue without the loader
+            # If injection fails, continue with the original response.
             pass
     return response
 

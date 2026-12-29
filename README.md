@@ -77,8 +77,8 @@
 - **Bookings**: Monitor bookings and service approvals; payment and payout statuses are callback-confirmed
 - **Community**: Review and remove selected posts, reviews, and follow relationships
 - **Messages & Alerts**: Review recent conversations, remove selected messages, and manage notification read state. Conversation access is for legitimate support/moderation use.
-- **UI Settings**: Customize supported labels and apply global site colors, font, and corner styling across rendered pages without touching code. Refresh pages that were already open after saving appearance changes.
-- **System**: Download a private ZIP snapshot of all 7 SQLite databases before resetting; uploaded media and hosting secrets are not included. Reset databases and manage system operations.
+- **UI Settings**: Customize supported labels, the search description applied to all rendered pages, and global site colors, font, and corner styling without touching code. Refresh pages that were already open after saving appearance changes.
+- **System**: View read-only database integrity and required-folder checks, download a private ZIP snapshot of all 7 SQLite databases before resetting, and manage system operations. Uploaded media and hosting secrets are not included.
 
 ---
 

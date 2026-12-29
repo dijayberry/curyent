@@ -87,7 +87,7 @@ class AdminManagementTests(unittest.TestCase):
     def test_management_pages_render_and_require_admin_login(self):
         with self.client.session_transaction() as session:
             session.clear()
-        for path in ('/admin/providers', '/admin/community', '/admin/communications', '/admin/backup/databases'):
+        for path in ('/admin/providers', '/admin/community', '/admin/communications', '/admin/backup/databases', '/admin/system'):
             with self.subTest(path=path):
                 response = self.client.get(path)
                 self.assertEqual(response.status_code, 302)
@@ -105,6 +105,28 @@ class AdminManagementTests(unittest.TestCase):
                 response = self.client.get(path)
                 self.assertEqual(response.status_code, 200)
                 self.assertIn(expected, response.data)
+
+    def test_system_page_shows_database_and_application_health(self):
+        response = self.client.get('/admin/system')
+        html = response.get_data(as_text=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('System Health', html)
+        self.assertIn('curyent.db', html)
+        self.assertIn('Healthy', html)
+        self.assertIn('Application folders', html)
+        self.assertNotIn(str(self.temp_dir.name), html)
+
+    def test_system_page_flags_corrupt_database_without_showing_error_details(self):
+        Path(account_db.DB_PATH).write_bytes(b'not a valid SQLite database')
+
+        response = self.client.get('/admin/system')
+        html = response.get_data(as_text=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('curyent.db', html)
+        self.assertIn('Check required', html)
+        self.assertNotIn('not a database', html)
 
     def test_provider_profile_edit_uses_allowlist_and_never_returns_national_id(self):
         self._create_venue_profile()

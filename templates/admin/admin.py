@@ -1148,6 +1148,12 @@ def ui_settings():
 
 def _validate_global_theme_value(key, value):
     """Reject unsafe theme values before they can be stored or emitted as CSS."""
+    if key == 'site_meta_description':
+        return (
+            isinstance(value, str)
+            and len(value) <= 180
+            and all(ord(character) >= 32 for character in value)
+        )
     if key in GLOBAL_THEME_DEFAULTS:
         return isinstance(value, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', value) is not None
     if key == 'font_family':
@@ -1252,7 +1258,50 @@ def api_update_ui_config_batch():
 @require_admin
 def system():
     """System management page."""
-    return render_template('admin/system.html')
+    return render_template('admin/system.html', health=get_system_health())
+
+
+def get_system_health():
+    """Return read-only database integrity and required project-folder status."""
+    database_checks = [
+        ('curyent.db', main_db.get_db, main_db.DB_PATH),
+        ('booking.db', book_module.get_book_db, book_module.BOOK_DB_PATH),
+        ('probase.db', profile_module.get_probase_db, profile_module.PROBASE_DB_PATH),
+        ('chatbase.db', chat_module.get_db, chat_module.CHAT_DB_PATH),
+        ('notibase.db', noti_module.get_db, noti_module.NOTI_DB_PATH),
+        ('admin.db', admin_db.get_db, admin_db.ADMIN_DB_PATH),
+        ('social.db', social_module.get_social_db, social_module.SOCIAL_DB_PATH),
+    ]
+    databases = []
+    for name, get_connection, database_path in database_checks:
+        connection = None
+        healthy = False
+        if os.path.isfile(database_path):
+            try:
+                connection = get_connection()
+                result = connection.execute('PRAGMA quick_check').fetchone()
+                healthy = bool(result and result[0] == 'ok')
+            except (OSError, sqlite3.Error):
+                healthy = False
+            finally:
+                if connection is not None:
+                    connection.close()
+        databases.append({'name': name, 'healthy': healthy})
+
+    project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    required_paths = (
+        ('Templates', 'templates', True),
+        ('Static assets', 'static', True),
+        ('Database storage', 'base', True),
+        ('Site logo', 'logo.png', False),
+    )
+    project_paths = []
+    for label, relative_path, is_directory in required_paths:
+        full_path = os.path.join(project_root, relative_path)
+        available = os.path.isdir(full_path) if is_directory else os.path.isfile(full_path)
+        project_paths.append({'label': label, 'available': available})
+
+    return {'databases': databases, 'project_paths': project_paths}
 
 
 @admin_bp.route('/backup/databases')

@@ -36,6 +36,34 @@
         </div>
     </div>
 
+    <div class="system-card">
+        <div class="card-header">
+            <h3><i class="fas fa-heart-pulse"></i> System Health</h3>
+        </div>
+        <div class="card-body">
+            <h4>Database integrity</h4>
+            {% for check in health.databases %}
+            <div class="info-row">
+                <span class="info-label">{{ check.name }}</span>
+                <span class="status-badge {{ 'status-active' if check.healthy else 'status-suspended' }}">
+                    {{ 'Healthy' if check.healthy else 'Check required' }}
+                </span>
+            </div>
+            {% endfor %}
+
+            <h4 style="margin-top: 20px;">Application folders</h4>
+            {% for check in health.project_paths %}
+            <div class="info-row">
+                <span class="info-label">{{ check.label }}</span>
+                <span class="status-badge {{ 'status-active' if check.available else 'status-suspended' }}">
+                    {{ 'Available' if check.available else 'Missing' }}
+                </span>
+            </div>
+            {% endfor %}
+            <p class="page-description">These checks report status only; they do not display file contents, database records, or credentials.</p>
+        </div>
+    </div>
+
     <!-- Database Operations -->
     <div class="system-card">
         <div class="card-header">
